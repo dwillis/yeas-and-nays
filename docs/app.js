@@ -1,0 +1,561 @@
+"use strict";
+
+/* Yeas & Nays: loads one JSON file per congress and compares two senators
+   entirely in the browser. Selection and filters live in the URL hash. */
+
+const PAGE_SIZE = 200;
+const SENATE_VOTE_URL = "https://www.senate.gov/legislative/LIS/roll_call_votes";
+
+// Position codes written by scripts/build_data.py.
+const POSITIONS = {
+  Y: { label: "Yea", side: "yea" },
+  N: { label: "Nay", side: "nay" },
+  G: { label: "Guilty", side: "yea" },
+  U: { label: "Not Guilty", side: "nay" },
+  P: { label: "Present", side: null },
+  X: { label: "Not Voting", side: null },
+};
+const NOT_A_MEMBER = ".";
+
+const TYPES = ["Passage", "Amendment", "Nomination", "Cloture", "Procedural", "Impeachment", "Other"];
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  congress: $("congress"), a: $("senator-a"), b: $("senator-b"), swap: $("swap"),
+  status: $("status"), summary: $("summary"), votesSection: $("votes-section"),
+  pct: $("pct"), pairTitle: $("pair-title"), pairSub: $("pair-sub"),
+  bar: $("bar"), legend: $("legend"), matrix: $("matrix"), types: $("types"),
+  search: $("search"), fAgree: $("filter-agree"), fType: $("filter-type"), fSession: $("filter-session"),
+  seeDisagree: $("see-disagree"),
+  share: $("share"), shareDownload: $("share-download"), shareNative: $("share-native"), shareLink: $("share-link"),
+  count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
+};
+
+const cache = new Map();   // congress number -> data
+let index = [];            // congresses.json entries
+let data = null;           // current congress data
+let rows = [];             // comparison rows for the current pair
+let shown = PAGE_SIZE;
+let card = null;           // figures for the current pair's share image
+
+const state = { c: "", a: "", b: "", q: "", f: "", t: "", s: "" };
+
+/* ---------- helpers ---------- */
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+  ));
+}
+
+function ordinal(n) {
+  const rem100 = n % 100;
+  if (rem100 >= 11 && rem100 <= 13) return n + "th";
+  return n + (["th", "st", "nd", "rd"][n % 10] || "th");
+}
+
+function pct(part, whole) {
+  return whole ? Math.round((part / whole) * 100) : null;
+}
+
+function formatDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+}
+
+function voteType(question) {
+  const q = question.toLowerCase();
+  if (q.includes("cloture")) return "Cloture";
+  if (q.includes("guilty") || q.includes("impeach")) return "Impeachment";
+  if (/amendment|amdt/.test(q)) return "Amendment";
+  if (q.includes("nomination")) return "Nomination";
+  if (/passage|on the (joint |concurrent )?resolution|conference report|on the bill|treaty|ratification|veto/.test(q)) return "Passage";
+  if (/motion|point of order|appeal|decision of the chair|germane/.test(q)) return "Procedural";
+  return "Other";
+}
+
+function voteUrl(vote) {
+  const c = data.congress;
+  return `${SENATE_VOTE_URL}/vote${c}${vote.s}/vote_${c}_${vote.s}_${String(vote.n).padStart(5, "0")}.htm`;
+}
+
+function memberLabel(m) {
+  return `${esc(m.name)} <span class="party party-${esc(m.party)}">(${esc(m.party)}-${esc(m.state)})</span>`;
+}
+
+function chip(code) {
+  const pos = POSITIONS[code];
+  if (!pos) return `<span class="chip chip-none">Not in office</span>`;
+  return `<span class="chip chip-${pos.side || "none"}">${pos.label}</span>`;
+}
+
+/* ---------- URL state ---------- */
+
+function readHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  for (const key of Object.keys(state)) state[key] = params.get(key) || "";
+}
+
+function writeHash() {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(state)) if (value) params.set(key, value);
+  const next = "#" + params.toString();
+  if (next !== location.hash) history.replaceState(null, "", next === "#" ? location.pathname : next);
+}
+
+/* ---------- loading ---------- */
+
+async function getJSON(path) {
+  const resp = await fetch(path);
+  if (!resp.ok) throw new Error(`${path}: HTTP ${resp.status}`);
+  return resp.json();
+}
+
+async function loadCongress(number) {
+  if (!cache.has(number)) {
+    const loaded = await getJSON(`data/${number}.json`);
+    loaded.votes.forEach((v) => {
+      v.type = voteType(v.q);
+      v.haystack = `${v.q} ${v.t} ${v.doc} ${v.r} ${v.n}`.toLowerCase();
+    });
+    loaded.byId = new Map(loaded.members.map((m, i) => [m.id, i]));
+    cache.set(number, loaded);
+  }
+  return cache.get(number);
+}
+
+function fillCongresses() {
+  els.congress.innerHTML = index.slice().reverse().map((c) => (
+    `<option value="${c.congress}">${ordinal(c.congress)} Congress (${c.years[0]}–${c.years[1]})</option>`
+  )).join("");
+}
+
+function fillSenators() {
+  const sorted = data.members
+    .slice()
+    .sort((x, y) => x.last.localeCompare(y.last) || x.name.localeCompare(y.name));
+  const options = sorted.map((m) => (
+    `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.party)}-${esc(m.state)})</option>`
+  )).join("");
+  els.a.innerHTML = `<option value="">Choose a senator…</option>` + options;
+  els.b.innerHTML = `<option value="">Choose a senator…</option>` + options;
+  if (!data.byId.has(state.a)) state.a = "";
+  if (!data.byId.has(state.b)) state.b = "";
+  els.a.value = state.a;
+  els.b.value = state.b;
+}
+
+function fillFilters() {
+  const sessions = [...new Set(data.votes.map((v) => v.s))].sort();
+  els.fSession.innerHTML = `<option value="">Both sessions</option>` + sessions.map((s) => (
+    `<option value="${s}">${data.years[s - 1] ?? "Session " + s}</option>`
+  )).join("");
+  if (sessions.length < 2) els.fSession.innerHTML = els.fSession.innerHTML.replace("Both sessions", "All");
+  els.fType.innerHTML = `<option value="">All types</option>` + TYPES.map((t) => `<option>${t}</option>`).join("");
+  if (state.s && !sessions.includes(Number(state.s))) state.s = "";
+  if (state.t && !TYPES.includes(state.t)) state.t = "";
+  els.search.value = state.q;
+  els.fAgree.value = state.f;
+  els.fType.value = state.t;
+  els.fSession.value = state.s;
+}
+
+/* ---------- comparison ---------- */
+
+function compare() {
+  const ia = data.byId.get(state.a);
+  const ib = data.byId.get(state.b);
+  rows = [];
+  for (const vote of data.votes) {
+    const ca = vote.p[ia] || NOT_A_MEMBER;
+    const cb = vote.p[ib] || NOT_A_MEMBER;
+    if (ca === NOT_A_MEMBER || cb === NOT_A_MEMBER) continue;   // not serving together
+    const sa = POSITIONS[ca]?.side;
+    const sb = POSITIONS[cb]?.side;
+    const outcome = sa && sb ? (sa === sb ? "agree" : "disagree") : "missed";
+    rows.push({ vote, ca, cb, sa, sb, outcome });
+  }
+  rows.reverse();   // newest first
+}
+
+function renderSummary() {
+  const a = data.members[data.byId.get(state.a)];
+  const b = data.members[data.byId.get(state.b)];
+  const n = { agree: 0, disagree: 0, missed: 0, yy: 0, yn: 0, ny: 0, nn: 0, aMissed: 0, bMissed: 0 };
+  const byType = new Map(TYPES.map((t) => [t, { agree: 0, both: 0 }]));
+
+  for (const row of rows) {
+    n[row.outcome]++;
+    if (!row.sa) n.aMissed++;
+    if (!row.sb) n.bMissed++;
+    if (row.outcome === "missed") continue;
+    n[(row.sa === "yea" ? "y" : "n") + (row.sb === "yea" ? "y" : "n")]++;
+    const type = byType.get(row.vote.type);
+    type.both++;
+    if (row.outcome === "agree") type.agree++;
+  }
+
+  const both = n.agree + n.disagree;
+  const share = pct(n.agree, both);
+  els.pct.textContent = share === null ? "–" : share + "%";
+  els.pairTitle.innerHTML = `${memberLabel(a)} and ${memberLabel(b)}`;
+
+  const label = `${ordinal(data.congress)} Congress`;
+  if (!rows.length) {
+    els.pairSub.textContent = `These senators did not serve at the same time in the ${label}.`;
+  } else if (!both) {
+    els.pairSub.textContent = `There were no votes in the ${label} where both senators voted.`;
+  } else {
+    els.pairSub.textContent = `voted the same way on ${n.agree.toLocaleString()} of the ${both.toLocaleString()} roll-call votes both took part in during the ${label}.`;
+  }
+
+  const total = rows.length || 1;
+  els.bar.innerHTML = ["agree", "disagree", "missed"].map((k) => (
+    n[k] ? `<span class="seg-${k}" style="flex:${n[k] / total}"></span>` : ""
+  )).join("");
+  els.bar.setAttribute("aria-label", `${n.agree} agreed, ${n.disagree} disagreed, ${n.missed} where one or both did not vote`);
+  const legendItem = (key, label) => `
+    <li style="--c:var(--${key})">${n[key]
+      ? `<button type="button" data-outcome="${key}" title="Show these votes"><b>${n[key].toLocaleString()}</b> ${label}</button>`
+      : `<b>0</b> ${label}`}</li>`;
+  els.legend.innerHTML = legendItem("agree", "agreed") + legendItem("disagree", "disagreed") +
+    legendItem("missed", "one or both did not vote");
+  els.seeDisagree.hidden = !n.disagree;
+  els.seeDisagree.textContent = n.disagree === 1
+    ? "See the 1 vote they disagreed on ↓"
+    : `See the ${n.disagree.toLocaleString()} votes they disagreed on ↓`;
+
+  els.matrix.innerHTML = `
+    <tr><th class="corner">${esc(a.last)} ↓ &nbsp; ${esc(b.last)} →</th><th>Yea</th><th>Nay</th></tr>
+    <tr><td>${esc(a.last)} Yea</td><td class="cell-agree">${n.yy}</td><td class="cell-disagree">${n.yn}</td></tr>
+    <tr><td>${esc(a.last)} Nay</td><td class="cell-disagree">${n.ny}</td><td class="cell-agree">${n.nn}</td></tr>
+    <tr><td>${esc(a.last)} did not vote</td><td colspan="2">${n.aMissed}</td></tr>
+    <tr><td>${esc(b.last)} did not vote</td><td colspan="2">${n.bMissed}</td></tr>`;
+
+  els.types.innerHTML = `<tr><th>Type</th><th>Agreed</th><th>Both voted</th><th>Rate</th><th></th></tr>` +
+    TYPES.filter((t) => byType.get(t).both).map((t) => {
+      const { agree, both: typeBoth } = byType.get(t);
+      const rate = pct(agree, typeBoth);
+      return `<tr>
+        <td><button type="button" data-type="${t}">${t}</button></td>
+        <td>${agree}</td><td>${typeBoth}</td><td>${rate}%</td>
+        <td class="meter"><span class="track"><i style="width:${rate}%"></i></span></td>
+      </tr>`;
+    }).join("");
+
+  card = { a, b, n, both, share };
+  els.share.hidden = !both;
+
+  els.voteHead.innerHTML = `<span>Date</span><span>Question</span>
+    <span class="who">${esc(a.last)}</span><span class="who">${esc(b.last)}</span>`;
+  els.summary.hidden = false;
+  els.votesSection.hidden = !rows.length;
+}
+
+function renderVotes() {
+  const a = data.members[data.byId.get(state.a)];
+  const b = data.members[data.byId.get(state.b)];
+  const terms = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = rows.filter(({ vote, outcome }) => (
+    (!state.f || outcome === state.f) &&
+    (!state.t || vote.type === state.t) &&
+    (!state.s || vote.s === Number(state.s)) &&
+    terms.every((term) => vote.haystack.includes(term))
+  ));
+
+  els.count.textContent = filtered.length === rows.length
+    ? `${rows.length.toLocaleString()} votes while both were in office`
+    : `${filtered.length.toLocaleString()} of ${rows.length.toLocaleString()} votes match`;
+
+  els.votes.innerHTML = filtered.slice(0, shown).map(({ vote, ca, cb, outcome }) => `
+    <li class="vote is-${outcome}">
+      <div class="when">
+        <a href="${voteUrl(vote)}" target="_blank" rel="noopener">Vote ${vote.n}</a>
+        ${esc(formatDate(vote.d))}
+      </div>
+      <div class="what">
+        <div class="q">${esc(vote.q)}${vote.doc ? ` <span class="doc">· ${esc(vote.doc)}</span>` : ""}</div>
+        ${vote.t ? `<p class="title">${esc(vote.t)}</p>` : ""}
+        <p class="result">${esc(vote.r)} (${vote.y}–${vote.no})${vote.tb ? ` · Tie-breaker: ${esc(vote.tb)}` : ""}</p>
+      </div>
+      <div class="pos"><small>${esc(a.last)}</small>${chip(ca)}</div>
+      <div class="pos"><small>${esc(b.last)}</small>${chip(cb)}</div>
+    </li>`).join("") || `<li class="empty">No votes match these filters.</li>`;
+
+  els.more.hidden = filtered.length <= shown;
+  els.more.textContent = `Show more (${(filtered.length - shown).toLocaleString()} remaining)`;
+}
+
+function render() {
+  writeHash();
+  if (!state.a || !state.b) {
+    els.summary.hidden = els.votesSection.hidden = true;
+    els.status.textContent = "Choose two senators to compare.";
+    return;
+  }
+  if (state.a === state.b) {
+    els.summary.hidden = els.votesSection.hidden = true;
+    els.status.textContent = "Choose two different senators.";
+    return;
+  }
+  els.status.textContent = "";
+  compare();
+  renderSummary();
+  renderVotes();
+}
+
+/* ---------- share image ---------- */
+
+// The card always uses the light palette so it looks the same wherever it is posted.
+const CARD = {
+  w: 1200, h: 630, pad: 64,
+  bg: "#f7f5f0", ink: "#1d1f24", muted: "#646a73", line: "#dedad0",
+  agree: "#2f7f79", disagree: "#c9662b", missed: "#b9b6ad",
+  party: { D: "#2f6fbd", R: "#c8413b" }, otherParty: "#7a5aa6",
+  serif: 'Georgia, "Times New Roman", serif',
+  sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+};
+
+function pairUrl() {
+  const params = new URLSearchParams({ c: state.c, a: state.a, b: state.b });
+  return `${location.origin}${location.pathname}#${params}`;
+}
+
+function drawCard() {
+  const { a, b, n, both, share } = card;
+  const canvas = document.createElement("canvas");
+  canvas.width = CARD.w;
+  canvas.height = CARD.h;
+  const ctx = canvas.getContext("2d");
+  const right = CARD.w - CARD.pad;
+  const text = (str, x, y, font, color, align = "left") => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.fillText(str, x, y);
+  };
+
+  ctx.fillStyle = CARD.bg;
+  ctx.fillRect(0, 0, CARD.w, CARD.h);
+  ctx.fillStyle = CARD.agree;
+  ctx.fillRect(0, 0, CARD.w, 12);
+
+  // Header
+  text("YEAS & NAYS", CARD.pad, 92, `700 26px ${CARD.sans}`, CARD.muted);
+  text(`${ordinal(data.congress)} Congress (${data.years[0]}–${data.years[1]})`, right, 92, `26px ${CARD.sans}`, CARD.muted, "right");
+
+  // Agreement rate
+  const pctSize = share === 100 ? 150 : 190;
+  text(`${share}%`, CARD.pad - 6, 305, `700 ${pctSize}px ${CARD.serif}`, CARD.agree);
+  const pctWidth = ctx.measureText(`${share}%`).width;
+
+  // Names, shrunk together until both fit the column
+  const nameX = Math.max(520, CARD.pad + pctWidth + 36);
+  const nameWidth = right - nameX;
+  const tag = (m) => ` (${m.party}-${m.state})`;
+  let size = 56;
+  const widest = () => {
+    ctx.font = `700 ${size}px ${CARD.serif}`;
+    return Math.max(...[a, b].map((m) => ctx.measureText(m.name + tag(m)).width));
+  };
+  while (size > 26 && widest() > nameWidth) size -= 2;
+  const drawName = (m, y) => {
+    text(m.name, nameX, y, `700 ${size}px ${CARD.serif}`, CARD.ink);
+    const offset = ctx.measureText(m.name).width;
+    text(tag(m), nameX + offset, y, `700 ${size}px ${CARD.serif}`, CARD.party[m.party] || CARD.otherParty);
+  };
+  drawName(a, 200);
+  text("and", nameX, 252, `italic 30px ${CARD.serif}`, CARD.muted);
+  drawName(b, 318);
+
+  // Sentence
+  text(
+    `Voted the same way on ${n.agree.toLocaleString()} of ${both.toLocaleString()} roll-call votes both took part in`,
+    CARD.pad, 418, `30px ${CARD.sans}`, CARD.ink,
+  );
+
+  // Bar
+  const barY = 448, barH = 36, barW = right - CARD.pad;
+  const total = n.agree + n.disagree + n.missed;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(CARD.pad, barY, barW, barH, barH / 2);
+  ctx.clip();
+  let x = CARD.pad;
+  for (const key of ["agree", "disagree", "missed"]) {
+    const width = (n[key] / total) * barW;
+    ctx.fillStyle = CARD[key];
+    ctx.fillRect(x, barY, width, barH);
+    x += width;
+    if (width) { ctx.fillStyle = CARD.bg; ctx.fillRect(x - 2, barY, 2, barH); }
+  }
+  ctx.restore();
+
+  // Legend
+  x = CARD.pad;
+  const legend = [["agree", "agreed"], ["disagree", "disagreed"], ["missed", "one or both did not vote"]];
+  for (const [key, label] of legend) {
+    ctx.fillStyle = CARD[key];
+    ctx.fillRect(x, 512, 18, 18);
+    const count = n[key].toLocaleString();
+    text(count, x + 28, 530, `700 24px ${CARD.sans}`, CARD.ink);
+    const countWidth = ctx.measureText(count).width;
+    text(label, x + 36 + countWidth, 530, `24px ${CARD.sans}`, CARD.muted);
+    x += 36 + countWidth + ctx.measureText(label).width + 40;
+  }
+
+  // Footer
+  ctx.fillStyle = CARD.line;
+  ctx.fillRect(CARD.pad, 558, barW, 1);
+  const site = (location.host + location.pathname).replace(/\/(index\.html)?$/, "");
+  text(site, CARD.pad, 596, `22px ${CARD.sans}`, CARD.muted);
+  const asOf = data.votes.reduce((latest, v) => (v.d > latest ? v.d : latest), "");
+  text(`As of ${formatDate(asOf)} · Vote data: senate.gov`, right, 596, `22px ${CARD.sans}`, CARD.muted, "right");
+  return canvas;
+}
+
+function cardFile() {
+  const slug = (m) => m.last.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const name = `yeas-and-nays-${data.congress}-${slug(card.a)}-${slug(card.b)}.png`;
+  return new Promise((resolve) => {
+    drawCard().toBlob((blob) => resolve(new File([blob], name, { type: "image/png" })), "image/png");
+  });
+}
+
+function shareText() {
+  return `${card.a.name} and ${card.b.name} voted the same way ${card.share}% of the time in the ${ordinal(data.congress)} Congress.`;
+}
+
+async function downloadCard() {
+  const file = await cardFile();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function shareCard() {
+  const file = await cardFile();
+  try {
+    await navigator.share({ files: [file], text: shareText(), url: pairUrl() });
+  } catch (err) {
+    if (err.name !== "AbortError") downloadCard();
+  }
+}
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(pairUrl());
+    els.shareLink.textContent = "Link copied";
+  } catch {
+    els.shareLink.textContent = "Copy failed";
+  }
+  setTimeout(() => { els.shareLink.textContent = "Copy link"; }, 1800);
+}
+
+function canShareFiles() {
+  try {
+    const probe = new File([""], "probe.png", { type: "image/png" });
+    return Boolean(navigator.canShare?.({ files: [probe] }));
+  } catch {
+    return false;
+  }
+}
+
+/* ---------- events ---------- */
+
+async function switchCongress() {
+  els.status.textContent = "Loading votes…";
+  els.summary.hidden = els.votesSection.hidden = true;
+  try {
+    data = await loadCongress(Number(state.c));
+  } catch (err) {
+    els.status.textContent = "Could not load vote data for that congress.";
+    console.error(err);
+    return;
+  }
+  els.congress.value = state.c;
+  fillSenators();
+  fillFilters();
+  shown = PAGE_SIZE;
+  render();
+}
+
+function onFilter() {
+  state.q = els.search.value.trim();
+  state.f = els.fAgree.value;
+  state.t = els.fType.value;
+  state.s = els.fSession.value;
+  shown = PAGE_SIZE;
+  writeHash();
+  renderVotes();
+}
+
+function bind() {
+  els.congress.addEventListener("change", () => { state.c = els.congress.value; switchCongress(); });
+  els.a.addEventListener("change", () => { state.a = els.a.value; shown = PAGE_SIZE; render(); });
+  els.b.addEventListener("change", () => { state.b = els.b.value; shown = PAGE_SIZE; render(); });
+  els.swap.addEventListener("click", () => {
+    [state.a, state.b] = [state.b, state.a];
+    els.a.value = state.a;
+    els.b.value = state.b;
+    render();
+  });
+  els.search.addEventListener("input", onFilter);
+  for (const el of [els.fAgree, els.fType, els.fSession]) el.addEventListener("change", onFilter);
+  els.more.addEventListener("click", () => { shown += PAGE_SIZE; renderVotes(); });
+  const showOutcome = (outcome) => {
+    els.fAgree.value = outcome;
+    els.fType.value = "";
+    els.fSession.value = "";
+    els.search.value = "";
+    onFilter();
+    els.votesSection.scrollIntoView({ behavior: "smooth" });
+  };
+  els.legend.addEventListener("click", (event) => {
+    const outcome = event.target.closest("button")?.dataset.outcome;
+    if (outcome) showOutcome(outcome);
+  });
+  els.seeDisagree.addEventListener("click", () => showOutcome("disagree"));
+  els.shareDownload.addEventListener("click", downloadCard);
+  els.shareLink.addEventListener("click", copyLink);
+  els.shareNative.hidden = !canShareFiles();
+  els.shareNative.addEventListener("click", shareCard);
+  els.types.addEventListener("click", (event) => {
+    const type = event.target.dataset?.type;
+    if (!type) return;
+    els.fType.value = type;
+    onFilter();
+    els.votesSection.scrollIntoView({ behavior: "smooth" });
+  });
+  window.addEventListener("hashchange", () => {
+    const before = state.c;
+    readHash();
+    if (!state.c) state.c = before;
+    if (state.c !== before) { switchCongress(); return; }
+    fillSenators();
+    fillFilters();
+    render();
+  });
+}
+
+async function init() {
+  try {
+    index = (await getJSON("data/congresses.json")).congresses;
+  } catch (err) {
+    els.status.textContent = "Could not load the list of congresses. Run scripts/build_data.py first.";
+    console.error(err);
+    return;
+  }
+  const latest = index[index.length - 1];
+  els.updated.textContent = `Latest vote included: ${formatDate(latest.latest)}.`;
+  fillCongresses();
+  readHash();
+  if (!index.some((c) => String(c.congress) === state.c)) state.c = String(latest.congress);
+  bind();
+  await switchCongress();
+}
+
+init();

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yeas &amp; Nays: compare two senators' votes</title>
+<meta name="description" content="Compare the roll-call voting records of any two U.S. senators who served in the same congress, from 1989 to the present.">
+<!-- Link previews need absolute URLs. Change these if the site moves. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Yeas &amp; Nays">
+<meta property="og:title" content="Yeas &amp; Nays: compare two senators' votes">
+<meta property="og:description" content="How often do two senators vote the same way? Compare any two senators' roll-call votes, congress by congress, from 1989 to today.">
+<meta property="og:url" content="https://thescoop.org/yeas-and-nays/">
+<meta property="og:image" content="https://thescoop.org/yeas-and-nays/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Yeas &amp; Nays: how often do two senators vote the same way?">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <h1>Yeas &amp; Nays</h1>
+    <p class="tagline">How often do two senators vote the same way? Pick a congress and two senators to compare their roll-call votes.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <form class="picker" id="picker" autocomplete="off">
+    <label class="field field-congress">
+      <span>Congress</span>
+      <select id="congress"></select>
+    </label>
+    <label class="field">
+      <span>First senator</span>
+      <select id="senator-a"></select>
+    </label>
+    <button type="button" id="swap" class="swap" title="Swap senators" aria-label="Swap senators">⇄</button>
+    <label class="field">
+      <span>Second senator</span>
+      <select id="senator-b"></select>
+    </label>
+  </form>
+
+  <p id="status" class="status" role="status">Loading…</p>
+
+  <section id="summary" class="summary" hidden>
+    <div class="headline">
+      <div class="pct" id="pct"></div>
+      <div class="headline-text">
+        <h2 id="pair-title"></h2>
+        <p id="pair-sub"></p>
+      </div>
+    </div>
+    <div class="bar" id="bar" role="img"></div>
+    <ul class="legend" id="legend"></ul>
+    <button type="button" class="see-disagree" id="see-disagree" hidden></button>
+    <div class="share" id="share">
+      <button type="button" id="share-download">Download share image</button>
+      <button type="button" id="share-native" hidden>Share…</button>
+      <button type="button" id="share-link">Copy link</button>
+    </div>
+
+    <div class="panels">
+      <div class="panel">
+        <h3>How they voted</h3>
+        <table class="matrix" id="matrix"></table>
+      </div>
+      <div class="panel">
+        <h3>By type of vote</h3>
+        <table class="types" id="types"></table>
+      </div>
+    </div>
+  </section>
+
+  <section id="votes-section" hidden>
+    <h2 class="section-title">Vote by vote</h2>
+    <div class="filters">
+      <label class="field field-search">
+        <span>Search</span>
+        <input type="search" id="search" placeholder="Bill number, nominee, keyword…">
+      </label>
+      <label class="field">
+        <span>Show</span>
+        <select id="filter-agree">
+          <option value="">All votes</option>
+          <option value="agree">Agreed</option>
+          <option value="disagree">Disagreed</option>
+          <option value="missed">One or both did not vote</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Type</span>
+        <select id="filter-type"></select>
+      </label>
+      <label class="field">
+        <span>Session</span>
+        <select id="filter-session"></select>
+      </label>
+    </div>
+    <p class="count" id="count"></p>
+    <div class="vote-head" id="vote-head" aria-hidden="true"></div>
+    <ol class="votes" id="votes"></ol>
+    <button type="button" id="more" class="more" hidden>Show more votes</button>
+  </section>
+
+  <section class="faq" id="faq">
+    <h2 class="section-title">How the comparison works</h2>
+
+    <details>
+      <summary>What counts as agreeing or disagreeing?</summary>
+      <p>A roll-call vote counts only when both senators voted Yea or Nay on it. If they voted the same way, they agreed. If one voted Yea and the other Nay, they disagreed. In impeachment trials, Guilty is treated like Yea and Not Guilty like Nay.</p>
+    </details>
+
+    <details>
+      <summary>How is the agreement percentage calculated?</summary>
+      <p>It is the number of votes on which the two senators agreed, divided by the number of votes on which both voted Yea or Nay. Votes that either senator missed are left out of both numbers, so a senator's absences neither raise nor lower the rate.</p>
+    </details>
+
+    <details>
+      <summary>What happens when a senator does not vote, or votes Present?</summary>
+      <p>Neither is treated as taking a position. If either senator is recorded as Not Voting or Present, the vote is counted as "one or both did not vote". It is not an agreement or a disagreement, and it is not part of the percentage. These votes still appear in the vote-by-vote list, and the "How they voted" table shows how many each senator missed.</p>
+    </details>
+
+    <details>
+      <summary>What if the two senators did not serve for the whole congress together?</summary>
+      <p>Only votes held while both were in office are compared. If a senator arrived or left partway through a congress, the votes they were not a member for are dropped entirely and are not counted as missed. Two senators whose service in a congress never overlapped have nothing to compare.</p>
+    </details>
+
+    <details>
+      <summary>Which votes are included?</summary>
+      <p>Every recorded roll-call vote published by the Senate, from the 101st Congress (1989) to the present: passage of bills and resolutions, amendments, nominations, cloture, procedural motions and impeachment trials. Voice votes and unanimous consent agreements are not recorded by name, so they cannot be included. Every vote counts equally; a routine procedural vote weighs the same as final passage of a major bill.</p>
+    </details>
+
+    <details>
+      <summary>How are votes sorted into types?</summary>
+      <p>By the wording of the question the Senate voted on. "On the Cloture Motion" is Cloture, anything mentioning an amendment is Amendment (including a motion to table one), "On the Nomination" is Nomination, and questions on passage, resolutions, conference reports, treaties and veto overrides are Passage. Other motions and points of order are Procedural. A cloture vote on a nomination counts as Cloture, not Nomination.</p>
+    </details>
+
+    <details>
+      <summary>Why can a high agreement rate be misleading?</summary>
+      <p>Many roll-call votes are lopsided, so any two senators agree on a fair share of them. What is put to a vote also changes with which party controls the Senate. Rates are most useful for comparing pairs within the same congress, and the type breakdown and vote list show where a pair actually splits.</p>
+    </details>
+
+    <details>
+      <summary>Where do the party and state labels come from?</summary>
+      <p>From the Senate's own vote records. A senator who changed parties during a congress is shown with the party listed on their most recent vote in that congress. Names come from the congress-legislators project, matched to Senate records by each senator's LIS member ID.</p>
+    </details>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Vote data from <a href="https://www.senate.gov/legislative/votes_new.htm">senate.gov</a>. Senator information from <a href="https://github.com/unitedstates/congress-legislators">unitedstates/congress-legislators</a>. <span id="updated"></span></p>
+    <p>Agreement counts only roll-call votes where both senators voted Yea or Nay; Present and Not Voting are not counted. <a href="#faq">How the comparison works</a>.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
