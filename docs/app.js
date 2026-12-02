@@ -26,7 +26,7 @@ const els = {
   pct: $("pct"), pairTitle: $("pair-title"), pairSub: $("pair-sub"),
   bar: $("bar"), legend: $("legend"), matrix: $("matrix"), types: $("types"),
   search: $("search"), fAgree: $("filter-agree"), fType: $("filter-type"), fSession: $("filter-session"),
-  seeDisagree: $("see-disagree"),
+  seeDisagree: $("see-disagree"), margins: $("margins"),
   share: $("share"), shareDownload: $("share-download"), shareNative: $("share-native"), shareLink: $("share-link"),
   count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
 };
@@ -184,12 +184,14 @@ function renderSummary() {
   const b = data.members[data.byId.get(state.b)];
   const n = { agree: 0, disagree: 0, missed: 0, yy: 0, yn: 0, ny: 0, nn: 0, aMissed: 0, bMissed: 0 };
   const byType = new Map(TYPES.map((t) => [t, { agree: 0, both: 0 }]));
+  const margin = { agree: 0, disagree: 0 };   // summed |yeas - nays|
 
   for (const row of rows) {
     n[row.outcome]++;
     if (!row.sa) n.aMissed++;
     if (!row.sb) n.bMissed++;
     if (row.outcome === "missed") continue;
+    margin[row.outcome] += Math.abs(row.vote.y - row.vote.no);
     n[(row.sa === "yea" ? "y" : "n") + (row.sb === "yea" ? "y" : "n")]++;
     const type = byType.get(row.vote.type);
     type.both++;
@@ -243,6 +245,18 @@ function renderSummary() {
         <td class="meter"><span class="track"><i style="width:${rate}%"></i></span></td>
       </tr>`;
     }).join("");
+
+  const avgMargin = (key) => (n[key] ? (margin[key] / n[key]).toFixed(1) : "–");
+  els.margins.hidden = !both;
+  els.margins.innerHTML = `
+    <div class="stat" style="--c:var(--agree)">
+      <b>${avgMargin("agree")}</b>
+      <span>average margin, in votes, on the ${n.agree.toLocaleString()} roll calls where they agreed</span>
+    </div>
+    <div class="stat" style="--c:var(--disagree)">
+      <b>${avgMargin("disagree")}</b>
+      <span>average margin, in votes, on the ${n.disagree.toLocaleString()} roll calls where they disagreed</span>
+    </div>`;
 
   card = { a, b, n, both, share };
   els.share.hidden = !both;
