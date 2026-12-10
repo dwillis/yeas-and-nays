@@ -38,6 +38,8 @@ const CAUCUS = {
   K000383: "D",   // Sen. Angus King
   M001183: "D",   // Sen. Joe Manchin (independent from 2024)
   S001191: "D",   // Sen. Kyrsten Sinema (independent from 2022)
+  S001177: "D",   // Del. Gregorio Kilili Camacho Sablan (Northern Mariana Islands)
+  P000596: "D",   // Res. Comm. Pedro Pierluisi (Puerto Rico; New Progressive Party)
 };
 
 // A member's party on one vote. House files record party switches per vote in

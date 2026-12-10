@@ -109,6 +109,10 @@ class Roster:
         self.by_bioguide = by_bioguide
         self.terms = [t for t in terms if t["start"] < finish and t["end"] > begin]
 
+    def state(self, bioguide):
+        found = sorted((t for t in self.terms if t["bioguide"] == bioguide), key=lambda t: t["start"])
+        return found[-1]["state"] if found else None
+
     def district(self, bioguide):
         found = [t for t in self.terms if t["bioguide"] == bioguide]
         if not found:
@@ -167,7 +171,15 @@ def read_vote(congress, session, year, number, roster):
         if state == "XX":   # delegates in some early files: "Norton (DC)"
             found = re.search(r"\(([A-Z]{2})\)", label)
             state = found.group(1) if found else state
-        bioguide = leg.get("name-id") or roster.match(label, state, date)
+        bioguide = leg.get("name-id")
+        # The Clerk occasionally files a vote under the wrong member's id
+        # (Doris Matsui under Robert Matsui's, June 2005): if that id held no
+        # seat in this congress, match by name instead.
+        if bioguide and not roster.state(bioguide):
+            bioguide = roster.match(label, state, date) or bioguide
+        bioguide = bioguide or roster.match(label, state, date)
+        if state == "XX" and bioguide:   # delegates in many files
+            state = roster.state(bioguide) or state
         casts.append(({
             "id": bioguide or f"{state}-{label}",
             "bioguide": bioguide or "",
