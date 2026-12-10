@@ -65,6 +65,10 @@
     <div class="margins" id="margins"></div>
     <p class="margins-note">Margin is the gap between the Yea and Nay totals on a vote: a 52–46 vote has a margin of 6.</p>
 
+    <h3 class="party-line-title">Votes against party</h3>
+    <div class="margins party-line" id="party-line"></div>
+    <p class="margins-note">A vote against party is a Yea or Nay on the opposite side from most of the senator's party colleagues who voted Yea or Nay.</p>
+
     <div class="panels">
       <div class="panel">
         <h3>How they voted</h3>
@@ -91,6 +95,8 @@
           <option value="agree">Agreed</option>
           <option value="disagree">Disagreed</option>
           <option value="missed">One or both did not vote</option>
+          <option value="party-a">First senator voted against party</option>
+          <option value="party-b">Second senator voted against party</option>
         </select>
       </label>
       <label class="field">
@@ -124,6 +130,11 @@
     <details>
       <summary>What is the average margin?</summary>
       <p>A vote's margin is the absolute difference between its Yea and Nay totals, whichever side won: a 52–46 vote and a 46–52 vote both have a margin of 6, and a 99–0 vote has a margin of 99. For each pair, the site averages the margins of the votes they agreed on and, separately, of the votes they disagreed on. A low average means the votes in that group tended to be close; a high one means they tended to be lopsided. In impeachment trials the totals are Guilty and Not Guilty.</p>
+    </details>
+
+    <details>
+      <summary>What is a vote against party?</summary>
+      <p>On each roll call, the site finds the side taken by a majority of a party's senators who voted Yea or Nay. A senator votes against party when they vote Yea or Nay on the other side. Not Voting and Present never count, either as a vote against party or toward the party's majority. If a party's senators split evenly, or none of them voted, the party has no position and the vote is left out of that senator's total. The senator's own vote is included when finding the majority. Independents are not measured against either party, even those who caucus with one. A senator who switched parties during a congress is measured against the party listed on their most recent vote for the whole congress.</p>
     </details>
 
     <details>
