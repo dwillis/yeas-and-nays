@@ -94,6 +94,8 @@ def load_legislators():
                         "end": term.get("end", ""),
                         # Earlier surnames too: the Clerk used the name at the time.
                         "lasts": {norm(n["last"]) for n in [names, *person.get("other_names", [])] if n.get("last")},
+                        # Parts of compound surnames, as a fallback: "Chenoweth-Hage", "Greene Waldholtz".
+                        "parts": {norm(part) for part in re.split(r"[\s-]+", names.get("last", "")) if len(norm(part)) > 2},
                     })
     return by_bioguide, terms
 
@@ -118,7 +120,8 @@ class Roster:
         """Find the bioguide id for a pre-2003 name like 'Brown (CA)' or 'Davis, Tom'."""
         last, _, hint = label.partition(",")
         last = re.sub(r"\(.*?\)", "", last)
-        candidates = [t for t in self.terms if t["state"] == state and norm(last) in t["lasts"]]
+        here = [t for t in self.terms if t["state"] == state]
+        candidates = [t for t in here if norm(last) in t["lasts"]] or [t for t in here if norm(last) in t["parts"]]
         if len({t["bioguide"] for t in candidates}) > 1 and date:
             candidates = [t for t in candidates if t["start"] <= date <= t["end"]] or candidates
         if len({t["bioguide"] for t in candidates}) > 1 and hint.strip():
