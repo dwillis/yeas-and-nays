@@ -1,0 +1,44 @@
+{
+ "congresses": [
+  {
+   "congress": 102,
+   "years": [
+    1991,
+    1992
+   ],
+   "votes": 900,
+   "members": 441,
+   "latest": "1992-10-05"
+  },
+  {
+   "congress": 103,
+   "years": [
+    1993,
+    1994
+   ],
+   "votes": 1093,
+   "members": 447,
+   "latest": "1994-11-29"
+  },
+  {
+   "congress": 107,
+   "years": [
+    2001,
+    2002
+   ],
+   "votes": 989,
+   "members": 442,
+   "latest": "2002-11-15"
+  },
+  {
+   "congress": 119,
+   "years": [
+    2025,
+    2026
+   ],
+   "votes": 705,
+   "members": 452,
+   "latest": "2026-12-09"
+  }
+ ]
+}

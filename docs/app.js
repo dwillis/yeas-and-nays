@@ -27,9 +27,11 @@ const NOT_A_MEMBER = ".";
 // Only these labels are parties for "votes against party".
 const PARTY_NAMES = { D: "Democrats", R: "Republicans" };
 
-// Independents, by bioguide id, measured against the party they caucused with.
+// Independents, by bioguide id, measured against the party they caucused with:
+// a party code, or [party code, first congress] when the caucusing began later.
 // Independents not listed (such as Sen. Dean Barkley) caucused with neither party.
 const CAUCUS = {
+  G000280: ["R", 107],   // Rep. Virgil Goode (independent 2000–02; joined the Republican conference in 2001)
   J000072: "D",   // Sen. Jim Jeffords
   L000304: "D",   // Sen. Joseph Lieberman
   S000033: "D",   // Bernard Sanders, in the House and the Senate
@@ -46,7 +48,10 @@ function partyOnVote(vote, index) {
 
 // The party a member's vote is measured against, or undefined.
 function partyOf(party, member) {
-  return PARTY_NAMES[party] ? party : CAUCUS[member.bioguide];
+  if (PARTY_NAMES[party]) return party;
+  const caucus = CAUCUS[member.bioguide];
+  if (Array.isArray(caucus)) return data.congress >= caucus[1] ? caucus[0] : undefined;
+  return caucus;
 }
 
 const TYPES = ["Passage", "Amendment", "Nomination", "Cloture", "Procedural", "Impeachment", "Other"];
@@ -128,8 +133,10 @@ function voteUrl(vote) {
 }
 
 // "D-MD" for senators, "D-MD-5" or "R-WY-AL" for representatives.
+const TERRITORIES = new Set(["DC", "PR", "GU", "VI", "AS", "MP"]);
+
 function seat(m) {
-  if (m.district === undefined || m.district === null) return `${m.party}-${m.state}`;
+  if (m.district === undefined || m.district === null || TERRITORIES.has(m.state)) return `${m.party}-${m.state}`;
   return `${m.party}-${m.state}-${m.district === 0 ? "AL" : m.district}`;
 }
 
@@ -389,7 +396,7 @@ function partyStat(key, m, { against, counted, parties, unaffiliated }) {
     </div>`;
   }
   const partyName = [...parties].map((p) => PARTY_NAMES[p]).join(" or ");
-  const caucus = !PARTY_NAMES[m.party] && CAUCUS[m.bioguide] ? `, the party ${esc(m.last)} caucused with` : "";
+  const caucus = !PARTY_NAMES[m.party] && partyOf(m.party, m) ? `, the party ${esc(m.last)} caucused with` : "";
   const switched = parties.size > 1 ? " (each vote is measured against the party they belonged to at the time)" : "";
   const skipped = unaffiliated ? ` Votes cast as an independent who did not caucus with either party are not counted.` : "";
   if (!counted) {
