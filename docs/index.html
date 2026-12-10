@@ -41,13 +41,14 @@
     </label>
     <label class="field">
       <span id="label-a">First senator</span>
-      <select id="senator-a"></select>
+      <input type="text" id="senator-a" list="members-list" placeholder="Type a name or choose" autocomplete="off" spellcheck="false">
     </label>
-    <button type="button" id="swap" class="swap" title="Swap senators" aria-label="Swap senators">⇄</button>
+    <button type="button" id="swap" class="swap" title="Swap the two members" aria-label="Swap the two members">⇄</button>
     <label class="field">
       <span id="label-b">Second senator</span>
-      <select id="senator-b"></select>
+      <input type="text" id="senator-b" list="members-list" placeholder="Type a name or choose" autocomplete="off" spellcheck="false">
     </label>
+    <datalist id="members-list"></datalist>
   </form>
 
   <p id="status" class="status" role="status">Loading…</p>
@@ -69,15 +70,6 @@
       <button type="button" id="share-link">Copy link</button>
     </div>
 
-    <div id="pair-only">
-      <div class="margins" id="margins"></div>
-      <p class="margins-note">Margin is the gap between the Yea and Nay totals on a vote: a 52–46 vote has a margin of 6.</p>
-
-      <h3 class="party-line-title">Votes against party</h3>
-      <div class="margins party-line" id="party-line"></div>
-      <p class="margins-note">A vote against party is a Yea or Nay on the opposite side from most of the member's party colleagues who voted Yea or Nay.</p>
-    </div>
-
     <div class="panels">
       <div class="panel">
         <h3 id="matrix-title">How they voted</h3>
@@ -88,6 +80,16 @@
         <table class="types" id="types"></table>
       </div>
     </div>
+
+    <details id="pair-only" class="more-measures">
+      <summary>More measures: average margins and votes against party</summary>
+      <div class="margins" id="margins"></div>
+      <p class="margins-note">Margin is the gap between the Yea and Nay totals on a vote: a 52–46 vote has a margin of 6.</p>
+
+      <h3 class="party-line-title">Votes against party</h3>
+      <div class="margins party-line" id="party-line"></div>
+      <p class="margins-note">A vote against party is a Yea or Nay on the opposite side from most of the member's party colleagues who voted Yea or Nay.</p>
+    </details>
   </section>
 
   <section id="votes-section" hidden>

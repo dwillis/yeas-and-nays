@@ -71,6 +71,15 @@ const els = {
   count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
 };
 
+// Member pickers are type-ahead inputs backed by one shared datalist.
+const memberLabels = new Map();   // member id -> text shown in the picker
+const memberByLabel = new Map();  // text shown in the picker -> member id
+
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function scrollToVotes() {
+  els.votesSection.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth" });
+}
+
 const cache = new Map();   // "chamber/congress" -> data
 const indexes = {};        // chamber -> congresses.json entries
 let index = [];            // congresses.json entries for the current chamber
@@ -208,16 +217,37 @@ function fillMembers() {
   const sorted = data.members
     .slice()
     .sort((x, y) => x.last.localeCompare(y.last) || x.name.localeCompare(y.name));
-  const options = sorted.map((m) => (
-    `<option value="${esc(m.id)}">${esc(m.name)} (${esc(seat(m))})</option>`
-  )).join("");
-  const prompt = `<option value="">Choose a ${chamber().one}…</option>`;
-  els.a.innerHTML = prompt + options;
-  els.b.innerHTML = prompt + options;
+  memberLabels.clear();
+  memberByLabel.clear();
+  for (const m of sorted) {
+    let text = `${m.name} (${seat(m)})`;
+    if (memberByLabel.has(text)) text += ` #${m.id}`;   // two members with the same name and seat
+    memberLabels.set(m.id, text);
+    memberByLabel.set(text, m.id);
+  }
+  $("members-list").innerHTML = [...memberByLabel.keys()].map((text) => `<option value="${esc(text)}"></option>`).join("");
+  els.a.placeholder = els.b.placeholder = `Type a name or choose a ${chamber().one}`;
   if (!data.byId.has(state.a)) state.a = "";
   if (!data.byId.has(state.b)) state.b = "";
-  els.a.value = state.a;
-  els.b.value = state.b;
+  setPicker(els.a, state.a);
+  setPicker(els.b, state.b);
+}
+
+function setPicker(input, id) {
+  input.value = memberLabels.get(id) || "";
+}
+
+// A picker commits when its text matches a member. Clearing it removes the
+// member; text that matches nobody reverts to the last choice.
+function readPicker(input, key) {
+  const text = input.value.trim();
+  if (!text) state[key] = "";
+  else if (memberByLabel.has(text)) state[key] = memberByLabel.get(text);
+  else {
+    const matches = [...memberByLabel].filter(([label]) => label.toLowerCase().includes(text.toLowerCase()));
+    if (matches.length === 1) state[key] = matches[0][1];   // one member fits what was typed
+  }
+  setPicker(input, state[key]);
 }
 
 function fillFilters() {
@@ -829,18 +859,27 @@ function onFilter() {
 }
 
 function bind() {
+  $("picker").addEventListener("submit", (event) => event.preventDefault());
   els.chamber.addEventListener("change", async () => {
     state.ch = els.chamber.value;
     state.a = state.b = "";
     if (await switchChamber()) await switchCongress();
   });
   els.congress.addEventListener("change", () => { state.c = els.congress.value; switchCongress(); });
-  els.a.addEventListener("change", () => { state.a = els.a.value; shown = PAGE_SIZE; render(); });
-  els.b.addEventListener("change", () => { state.b = els.b.value; shown = PAGE_SIZE; render(); });
+  for (const [input, key] of [[els.a, "a"], [els.b, "b"]]) {
+    // Selecting the text on focus lets the next keystroke replace the old name.
+    input.addEventListener("focus", () => input.select());
+    input.addEventListener("change", () => { readPicker(input, key); shown = PAGE_SIZE; render(); });
+    // Picking from the suggestion list commits at once, without waiting for the field to lose focus.
+    input.addEventListener("input", () => {
+      const id = memberByLabel.get(input.value.trim());
+      if (id && id !== state[key]) { state[key] = id; shown = PAGE_SIZE; render(); }
+    });
+  }
   els.swap.addEventListener("click", () => {
     [state.a, state.b] = [state.b, state.a];
-    els.a.value = state.a;
-    els.b.value = state.b;
+    setPicker(els.a, state.a);
+    setPicker(els.b, state.b);
     render();
   });
   els.search.addEventListener("input", onFilter);
@@ -852,7 +891,7 @@ function bind() {
     els.fSession.value = "";
     els.search.value = "";
     onFilter();
-    els.votesSection.scrollIntoView({ behavior: "smooth" });
+    scrollToVotes();
   };
   els.legend.addEventListener("click", (event) => {
     const outcome = event.target.closest("button")?.dataset.outcome;
@@ -872,7 +911,7 @@ function bind() {
     if (!type) return;
     els.fType.value = type;
     onFilter();
-    els.votesSection.scrollIntoView({ behavior: "smooth" });
+    scrollToVotes();
   });
   window.addEventListener("hashchange", async () => {
     const before = state.c;
