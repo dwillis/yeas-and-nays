@@ -81,7 +81,8 @@ def load_legislators():
             by_bioguide[bioguide] = {
                 "name": names.get("official_full") or f"{first} {names.get('last', '')}".strip(),
                 "last": names.get("last", ""),
-                "firsts": {norm(n) for n in (names.get("first"), names.get("nickname"), names.get("middle")) if n},
+                # First, nickname and middle names, but not bare initials.
+                "firsts": {f for f in (norm(n or "") for n in (names.get("first"), names.get("nickname"), names.get("middle"))) if len(f) > 1},
             }
             for term in person.get("terms", []):
                 if term.get("type") == "rep":
