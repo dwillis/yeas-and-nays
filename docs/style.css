@@ -249,6 +249,7 @@ tr:last-child td { border-bottom: 0; }
 .chip-nay { background: var(--nay-bg); color: var(--nay-ink); }
 .chip-none { color: var(--none-ink); border-color: var(--line); font-weight: 400; }
 
+.faq .section-title { font-size: 1.05rem; }
 .faq details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
 .faq summary { padding: 12px 16px; min-height: 44px; font-weight: 600; }
 .faq p { margin: 0; padding: 0 16px 14px; max-width: 75ch; }
