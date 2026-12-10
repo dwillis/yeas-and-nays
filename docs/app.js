@@ -17,8 +17,24 @@ const POSITIONS = {
 };
 const NOT_A_MEMBER = ".";
 
-// Only these labels are parties for "votes against party"; independents have none.
+// Only these labels are parties for "votes against party".
 const PARTY_NAMES = { D: "Democrats", R: "Republicans" };
+
+// Independents, by LIS id, measured against the party they caucused with.
+// Dean Barkley (S285) caucused with neither party and is left out.
+const CAUCUS = {
+  S204: "D",   // Jim Jeffords
+  S210: "D",   // Joseph Lieberman
+  S313: "D",   // Bernard Sanders
+  S363: "D",   // Angus King
+  S338: "D",   // Joe Manchin (independent from 2024)
+  S403: "D",   // Kyrsten Sinema (independent from 2022)
+};
+
+// The party a senator's votes are measured against, or undefined.
+function partyOf(member) {
+  return PARTY_NAMES[member.party] ? member.party : CAUCUS[member.id];
+}
 
 const TYPES = ["Passage", "Amendment", "Nomination", "Cloture", "Procedural", "Impeachment", "Other"];
 
@@ -187,7 +203,7 @@ function partyPositions(vote, members) {
 
 // "against", "with", or null when the senator did not vote or their party took no side.
 function partyLine(vote, side, member) {
-  const partySide = vote.partyPos[member.party];
+  const partySide = vote.partyPos[partyOf(member)];
   if (!side || !partySide) return null;
   return side === partySide ? "with" : "against";
 }
@@ -313,13 +329,14 @@ function renderSummary() {
 
 function partyStat(key, m, { against, counted }) {
   const color = `var(--${{ D: "dem", R: "rep" }[m.party] || "ind"})`;
-  const partyName = PARTY_NAMES[m.party];
+  const partyName = PARTY_NAMES[partyOf(m)];
   if (!partyName) {
     return `<div class="stat" style="--c:${color}">
       <b>–</b>
-      <span>${esc(m.last)} is an independent, so there is no party to vote against</span>
+      <span>${esc(m.last)} is an independent who did not caucus with either party, so there is no party to vote against</span>
     </div>`;
   }
+  const caucus = PARTY_NAMES[m.party] ? "" : `, the party ${esc(m.last)} caucused with`;
   if (!counted) {
     return `<div class="stat" style="--c:${color}">
       <b>–</b>
@@ -331,7 +348,7 @@ function partyStat(key, m, { against, counted }) {
     : "0";
   return `<div class="stat" style="--c:${color}">
       <b>${count}</b>
-      <span>votes ${esc(m.last)} cast against a majority of ${partyName}, out of ${counted.toLocaleString()} where ${esc(m.last)} voted and ${partyName} took a side (${pct(against, counted)}%)</span>
+      <span>votes ${esc(m.last)} cast against a majority of ${partyName}${caucus}, out of ${counted.toLocaleString()} where ${esc(m.last)} voted and ${partyName} took a side (${pct(against, counted)}%)</span>
     </div>`;
 }
 

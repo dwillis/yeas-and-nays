@@ -5,7 +5,8 @@ who served in the same congress, from the 101st Congress (1989) to the present.
 
 - Overall: how often the pair agreed, how each voted, and agreement by type of vote.
 - Votes against party: how often each senator voted against a majority of
-  their party's senators who voted Yea or Nay.
+  their party's senators who voted Yea or Nay (for independents, the party
+  they caucused with).
 - Specific votes: a searchable, filterable vote-by-vote list.
 - Every view has a shareable URL.
 
