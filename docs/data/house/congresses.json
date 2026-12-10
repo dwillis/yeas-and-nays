@@ -1,0 +1,184 @@
+{
+ "congresses": [
+  {
+   "congress": 102,
+   "years": [
+    1991,
+    1992
+   ],
+   "votes": 900,
+   "members": 441,
+   "latest": "1992-10-05"
+  },
+  {
+   "congress": 103,
+   "years": [
+    1993,
+    1994
+   ],
+   "votes": 1093,
+   "members": 447,
+   "latest": "1994-11-29"
+  },
+  {
+   "congress": 104,
+   "years": [
+    1995,
+    1996
+   ],
+   "votes": 1320,
+   "members": 440,
+   "latest": "1996-09-28"
+  },
+  {
+   "congress": 105,
+   "years": [
+    1997,
+    1998
+   ],
+   "votes": 1165,
+   "members": 444,
+   "latest": "1998-12-19"
+  },
+  {
+   "congress": 106,
+   "years": [
+    1999,
+    2000
+   ],
+   "votes": 1208,
+   "members": 437,
+   "latest": "2000-12-15"
+  },
+  {
+   "congress": 107,
+   "years": [
+    2001,
+    2002
+   ],
+   "votes": 989,
+   "members": 442,
+   "latest": "2002-11-15"
+  },
+  {
+   "congress": 108,
+   "years": [
+    2003,
+    2004
+   ],
+   "votes": 1217,
+   "members": 439,
+   "latest": "2004-12-07"
+  },
+  {
+   "congress": 109,
+   "years": [
+    2005,
+    2006
+   ],
+   "votes": 1209,
+   "members": 440,
+   "latest": "2006-12-09"
+  },
+  {
+   "congress": 110,
+   "years": [
+    2007,
+    2008
+   ],
+   "votes": 1679,
+   "members": 453,
+   "latest": "2008-12-10"
+  },
+  {
+   "congress": 111,
+   "years": [
+    2009,
+    2010
+   ],
+   "votes": 1646,
+   "members": 451,
+   "latest": "2010-12-22"
+  },
+  {
+   "congress": 112,
+   "years": [
+    2011,
+    2012
+   ],
+   "votes": 1601,
+   "members": 445,
+   "latest": "2013-01-01"
+  },
+  {
+   "congress": 113,
+   "years": [
+    2013,
+    2014
+   ],
+   "votes": 1201,
+   "members": 444,
+   "latest": "2014-12-11"
+  },
+  {
+   "congress": 114,
+   "years": [
+    2015,
+    2016
+   ],
+   "votes": 1320,
+   "members": 441,
+   "latest": "2016-12-08"
+  },
+  {
+   "congress": 115,
+   "years": [
+    2017,
+    2018
+   ],
+   "votes": 1206,
+   "members": 450,
+   "latest": "2018-12-21"
+  },
+  {
+   "congress": 116,
+   "years": [
+    2019,
+    2020
+   ],
+   "votes": 951,
+   "members": 448,
+   "latest": "2020-12-28"
+  },
+  {
+   "congress": 117,
+   "years": [
+    2021,
+    2022
+   ],
+   "votes": 995,
+   "members": 455,
+   "latest": "2022-12-23"
+  },
+  {
+   "congress": 118,
+   "years": [
+    2023,
+    2024
+   ],
+   "votes": 1216,
+   "members": 451,
+   "latest": "2024-12-20"
+  },
+  {
+   "congress": 119,
+   "years": [
+    2025,
+    2026
+   ],
+   "votes": 705,
+   "members": 452,
+   "latest": "2026-12-09"
+  }
+ ]
+}
