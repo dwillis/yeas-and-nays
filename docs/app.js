@@ -17,6 +17,25 @@ const POSITIONS = {
 };
 const NOT_A_MEMBER = ".";
 
+// Only these labels are parties for "votes against party".
+const PARTY_NAMES = { D: "Democrats", R: "Republicans" };
+
+// Independents, by LIS id, measured against the party they caucused with.
+// Dean Barkley (S285) caucused with neither party and is left out.
+const CAUCUS = {
+  S204: "D",   // Jim Jeffords
+  S210: "D",   // Joseph Lieberman
+  S313: "D",   // Bernard Sanders
+  S363: "D",   // Angus King
+  S338: "D",   // Joe Manchin (independent from 2024)
+  S403: "D",   // Kyrsten Sinema (independent from 2022)
+};
+
+// The party a senator's votes are measured against, or undefined.
+function partyOf(member) {
+  return PARTY_NAMES[member.party] ? member.party : CAUCUS[member.id];
+}
+
 const TYPES = ["Passage", "Amendment", "Nomination", "Cloture", "Procedural", "Impeachment", "Other"];
 
 const $ = (id) => document.getElementById(id);
@@ -26,7 +45,7 @@ const els = {
   pct: $("pct"), pairTitle: $("pair-title"), pairSub: $("pair-sub"),
   bar: $("bar"), legend: $("legend"), matrix: $("matrix"), types: $("types"),
   search: $("search"), fAgree: $("filter-agree"), fType: $("filter-type"), fSession: $("filter-session"),
-  seeDisagree: $("see-disagree"), margins: $("margins"),
+  seeDisagree: $("see-disagree"), margins: $("margins"), partyLine: $("party-line"),
   share: $("share"), shareDownload: $("share-download"), shareNative: $("share-native"), shareLink: $("share-link"),
   count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
 };
@@ -120,6 +139,7 @@ async function loadCongress(number) {
       v.haystack = `${v.q} ${v.t} ${v.doc} ${v.r} ${v.n}`.toLowerCase();
     });
     loaded.byId = new Map(loaded.members.map((m, i) => [m.id, i]));
+    loaded.votes.forEach((v) => { v.partyPos = partyPositions(v, loaded.members); });
     cache.set(number, loaded);
   }
   return cache.get(number);
@@ -163,9 +183,36 @@ function fillFilters() {
 
 /* ---------- comparison ---------- */
 
+// For each party, the side a majority of its members who voted Yea or Nay took.
+// A tie, or no members voting, means the party has no position on that vote.
+function partyPositions(vote, members) {
+  const tally = {};
+  for (let i = 0; i < vote.p.length; i++) {
+    const side = POSITIONS[vote.p[i]]?.side;
+    const party = members[i].party;
+    if (!side || !PARTY_NAMES[party]) continue;
+    const t = tally[party] || (tally[party] = { yea: 0, nay: 0 });
+    t[side]++;
+  }
+  const result = {};
+  for (const [party, t] of Object.entries(tally)) {
+    if (t.yea !== t.nay) result[party] = t.yea > t.nay ? "yea" : "nay";
+  }
+  return result;
+}
+
+// "against", "with", or null when the senator did not vote or their party took no side.
+function partyLine(vote, side, member) {
+  const partySide = vote.partyPos[partyOf(member)];
+  if (!side || !partySide) return null;
+  return side === partySide ? "with" : "against";
+}
+
 function compare() {
   const ia = data.byId.get(state.a);
   const ib = data.byId.get(state.b);
+  const ma = data.members[ia];
+  const mb = data.members[ib];
   rows = [];
   for (const vote of data.votes) {
     const ca = vote.p[ia] || NOT_A_MEMBER;
@@ -174,7 +221,7 @@ function compare() {
     const sa = POSITIONS[ca]?.side;
     const sb = POSITIONS[cb]?.side;
     const outcome = sa && sb ? (sa === sb ? "agree" : "disagree") : "missed";
-    rows.push({ vote, ca, cb, sa, sb, outcome });
+    rows.push({ vote, ca, cb, sa, sb, outcome, pa: partyLine(vote, sa, ma), pb: partyLine(vote, sb, mb) });
   }
   rows.reverse();   // newest first
 }
@@ -185,9 +232,16 @@ function renderSummary() {
   const n = { agree: 0, disagree: 0, missed: 0, yy: 0, yn: 0, ny: 0, nn: 0, aMissed: 0, bMissed: 0 };
   const byType = new Map(TYPES.map((t) => [t, { agree: 0, both: 0 }]));
   const margin = { agree: 0, disagree: 0 };   // summed |yeas - nays|
+  const party = { a: { against: 0, counted: 0 }, b: { against: 0, counted: 0 } };
 
   for (const row of rows) {
     n[row.outcome]++;
+    for (const key of ["a", "b"]) {
+      const line = row["p" + key];
+      if (!line) continue;
+      party[key].counted++;
+      if (line === "against") party[key].against++;
+    }
     if (!row.sa) n.aMissed++;
     if (!row.sb) n.bMissed++;
     if (row.outcome === "missed") continue;
@@ -258,6 +312,12 @@ function renderSummary() {
       <span>average margin, in votes, on the ${n.disagree.toLocaleString()} roll calls where they disagreed</span>
     </div>`;
 
+  els.partyLine.innerHTML = [["a", a], ["b", b]].map(([key, m]) => partyStat(key, m, party[key])).join("");
+
+  // Name the senators in the vote-list filter.
+  els.fAgree.querySelector('[value="party-a"]').textContent = `${a.last} voted against party`;
+  els.fAgree.querySelector('[value="party-b"]').textContent = `${b.last} voted against party`;
+
   card = { a, b, n, both, share };
   els.share.hidden = !both;
 
@@ -267,22 +327,58 @@ function renderSummary() {
   els.votesSection.hidden = !rows.length;
 }
 
+function partyStat(key, m, { against, counted }) {
+  const color = `var(--${{ D: "dem", R: "rep" }[m.party] || "ind"})`;
+  const partyName = PARTY_NAMES[partyOf(m)];
+  if (!partyName) {
+    return `<div class="stat" style="--c:${color}">
+      <b>–</b>
+      <span>${esc(m.last)} is an independent who did not caucus with either party, so there is no party to vote against</span>
+    </div>`;
+  }
+  const caucus = PARTY_NAMES[m.party] ? "" : `, the party ${esc(m.last)} caucused with`;
+  if (!counted) {
+    return `<div class="stat" style="--c:${color}">
+      <b>–</b>
+      <span>${esc(m.last)} cast no Yea or Nay votes on which ${partyName} took a side</span>
+    </div>`;
+  }
+  const count = against
+    ? `<button type="button" data-outcome="party-${key}" title="Show these votes">${against.toLocaleString()}</button>`
+    : "0";
+  return `<div class="stat" style="--c:${color}">
+      <b>${count}</b>
+      <span>votes ${esc(m.last)} cast against a majority of ${partyName}${caucus}, out of ${counted.toLocaleString()} where ${esc(m.last)} voted and ${partyName} took a side (${pct(against, counted)}%)</span>
+    </div>`;
+}
+
+function matchesShow(row) {
+  if (!state.f) return true;
+  if (state.f === "party-a") return row.pa === "against";
+  if (state.f === "party-b") return row.pb === "against";
+  return row.outcome === state.f;
+}
+
+function partyChip(code, line) {
+  return chip(code) + (line === "against" ? `<span class="against" title="Voted against a majority of their party">Against party</span>` : "");
+}
+
 function renderVotes() {
   const a = data.members[data.byId.get(state.a)];
   const b = data.members[data.byId.get(state.b)];
   const terms = state.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const filtered = rows.filter(({ vote, outcome }) => (
-    (!state.f || outcome === state.f) &&
-    (!state.t || vote.type === state.t) &&
-    (!state.s || vote.s === Number(state.s)) &&
-    terms.every((term) => vote.haystack.includes(term))
+  const filtered = rows.filter((row) => (
+    matchesShow(row) &&
+    (!state.t || row.vote.type === state.t) &&
+    (!state.s || row.vote.s === Number(state.s)) &&
+    terms.every((term) => row.vote.haystack.includes(term))
   ));
 
   els.count.textContent = filtered.length === rows.length
     ? `${rows.length.toLocaleString()} votes while both were in office`
     : `${filtered.length.toLocaleString()} of ${rows.length.toLocaleString()} votes match`;
 
-  els.votes.innerHTML = filtered.slice(0, shown).map(({ vote, ca, cb, outcome }) => `
+  els.votes.innerHTML = filtered.slice(0, shown).map(({ vote, ca, cb, pa, pb, outcome }) => `
     <li class="vote is-${outcome}">
       <div class="when">
         <a href="${voteUrl(vote)}" target="_blank" rel="noopener">Vote ${vote.n}</a>
@@ -293,8 +389,8 @@ function renderVotes() {
         ${vote.t ? `<p class="title">${esc(vote.t)}</p>` : ""}
         <p class="result">${esc(vote.r)} (${vote.y}–${vote.no})${vote.tb ? ` · Tie-breaker: ${esc(vote.tb)}` : ""}</p>
       </div>
-      <div class="pos"><small>${esc(a.last)}</small>${chip(ca)}</div>
-      <div class="pos"><small>${esc(b.last)}</small>${chip(cb)}</div>
+      <div class="pos"><small>${esc(a.last)}</small>${partyChip(ca, pa)}</div>
+      <div class="pos"><small>${esc(b.last)}</small>${partyChip(cb, pb)}</div>
     </li>`).join("") || `<li class="empty">No votes match these filters.</li>`;
 
   els.more.hidden = filtered.length <= shown;
@@ -533,6 +629,10 @@ function bind() {
     if (outcome) showOutcome(outcome);
   });
   els.seeDisagree.addEventListener("click", () => showOutcome("disagree"));
+  els.partyLine.addEventListener("click", (event) => {
+    const outcome = event.target.closest("button")?.dataset.outcome;
+    if (outcome) showOutcome(outcome);
+  });
   els.shareDownload.addEventListener("click", downloadCard);
   els.shareLink.addEventListener("click", copyLink);
   els.shareNative.hidden = !canShareFiles();

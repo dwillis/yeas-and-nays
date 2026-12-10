@@ -150,6 +150,10 @@ select:focus, input:focus, button:focus-visible { outline: 2px solid var(--accen
 .stat b { font: 700 2rem/1 Georgia, serif; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 0.9rem; color: var(--muted); }
 .margins-note { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
+.party-line-title { font-size: 1.05rem; margin-top: 28px; }
+.party-line { margin-top: 10px; }
+.party-line button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: var(--c); }
+.against { display: block; margin-top: 4px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--disagree); }
 
 .panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 28px; margin-top: 28px; }
 .panel { min-width: 0; }
