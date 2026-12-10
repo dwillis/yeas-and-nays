@@ -161,6 +161,9 @@ def read_vote(congress, session, year, number, roster):
             unknown += 1
             code = "X"
         state = leg.get("state", "")
+        if state == "XX":   # delegates in some early files: "Norton (DC)"
+            found = re.search(r"\(([A-Z]{2})\)", label)
+            state = found.group(1) if found else state
         bioguide = leg.get("name-id") or roster.match(label, state, date)
         casts.append(({
             "id": bioguide or f"{state}-{label}",

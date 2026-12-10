@@ -102,9 +102,11 @@ function formatDate(iso) {
 function houseVoteType(question, title) {
   const q = question.toLowerCase();
   if (/impeach/.test(q) || /^impeaching/i.test(title)) return "Impeachment";
-  if (/passage|suspend the rules|concur|agree(ing)? to the (joint |concurrent )?resolution|conference report|override|objections of the president/.test(q)) return "Passage";
-  if (/amendment|amdt/.test(q)) return "Amendment";
-  if (/motion|previous question|consideration|point of order|appeal|ruling of the chair|question of privilege/.test(q)) return "Procedural";
+  // Procedural first: "recommit conference report" is not passage.
+  if (/recommit|commit with|previous question|prev ques|table|adjourn|journal|rise|instruct|reconsider|consideration|ruling of the chair|appeal|point of order|question of privilege|closing portions|hour of meeting|go to conference|engrossment/.test(q)) return "Procedural";
+  if (/passage|pass,|suspend (the )?rules|supend|concur|agree(ing)? to the (joint |concurrent )?resolution|conference report|override|objections? of the president/.test(q)) return "Passage";
+  if (/amendment|amdt|substitute/.test(q)) return "Amendment";
+  if (/motion/.test(q)) return "Procedural";
   return "Other";
 }
 
