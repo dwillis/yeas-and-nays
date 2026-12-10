@@ -72,7 +72,7 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; line-height: 1.2; m
   border-radius: var(--radius);
   padding: 16px;
 }
-.picker { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) auto minmax(0, 1.4fr); }
+.picker { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr) minmax(0, 1.4fr) auto minmax(0, 1.4fr); }
 .filters { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
 
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

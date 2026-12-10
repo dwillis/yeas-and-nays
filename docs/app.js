@@ -1,10 +1,17 @@
 "use strict";
 
-/* Yeas & Nays: loads one JSON file per congress and compares two senators
-   entirely in the browser. Selection and filters live in the URL hash. */
+/* Yeas & Nays: loads one JSON file per chamber and congress and compares two
+   members entirely in the browser. Selection and filters live in the URL hash. */
 
 const PAGE_SIZE = 200;
 const SENATE_VOTE_URL = "https://www.senate.gov/legislative/LIS/roll_call_votes";
+const HOUSE_VOTE_URL = "https://clerk.house.gov/Votes";
+
+// Per-chamber settings. The Senate is the default and has no "ch" in the URL.
+const CHAMBERS = {
+  senate: { name: "Senate", dir: "data/", one: "senator", many: "senators" },
+  house: { name: "House", dir: "data/house/", one: "representative", many: "representatives" },
+};
 
 // Position codes written by scripts/build_data.py.
 const POSITIONS = {
@@ -20,27 +27,33 @@ const NOT_A_MEMBER = ".";
 // Only these labels are parties for "votes against party".
 const PARTY_NAMES = { D: "Democrats", R: "Republicans" };
 
-// Independents, by LIS id, measured against the party they caucused with.
-// Dean Barkley (S285) caucused with neither party and is left out.
+// Independents, by bioguide id, measured against the party they caucused with.
+// Independents not listed (such as Sen. Dean Barkley) caucused with neither party.
 const CAUCUS = {
-  S204: "D",   // Jim Jeffords
-  S210: "D",   // Joseph Lieberman
-  S313: "D",   // Bernard Sanders
-  S363: "D",   // Angus King
-  S338: "D",   // Joe Manchin (independent from 2024)
-  S403: "D",   // Kyrsten Sinema (independent from 2022)
+  J000072: "D",   // Sen. Jim Jeffords
+  L000304: "D",   // Sen. Joseph Lieberman
+  S000033: "D",   // Bernard Sanders, in the House and the Senate
+  K000383: "D",   // Sen. Angus King
+  M001183: "D",   // Sen. Joe Manchin (independent from 2024)
+  S001191: "D",   // Sen. Kyrsten Sinema (independent from 2022)
 };
 
-// The party a senator's votes are measured against, or undefined.
-function partyOf(member) {
-  return PARTY_NAMES[member.party] ? member.party : CAUCUS[member.id];
+// A member's party on one vote. House files record party switches per vote in
+// "pp"; otherwise the members list holds the party.
+function partyOnVote(vote, index) {
+  return vote.pp?.[index] ?? data.members[index].party;
+}
+
+// The party a member's vote is measured against, or undefined.
+function partyOf(party, member) {
+  return PARTY_NAMES[party] ? party : CAUCUS[member.bioguide];
 }
 
 const TYPES = ["Passage", "Amendment", "Nomination", "Cloture", "Procedural", "Impeachment", "Other"];
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  congress: $("congress"), a: $("senator-a"), b: $("senator-b"), swap: $("swap"),
+  chamber: $("chamber"), labelA: $("label-a"), labelB: $("label-b"), congress: $("congress"), a: $("senator-a"), b: $("senator-b"), swap: $("swap"),
   status: $("status"), summary: $("summary"), votesSection: $("votes-section"),
   pct: $("pct"), pairTitle: $("pair-title"), pairSub: $("pair-sub"),
   bar: $("bar"), legend: $("legend"), matrix: $("matrix"), types: $("types"),
@@ -50,14 +63,17 @@ const els = {
   count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
 };
 
-const cache = new Map();   // congress number -> data
-let index = [];            // congresses.json entries
+const cache = new Map();   // "chamber/congress" -> data
+const indexes = {};        // chamber -> congresses.json entries
+let index = [];            // congresses.json entries for the current chamber
 let data = null;           // current congress data
 let rows = [];             // comparison rows for the current pair
 let shown = PAGE_SIZE;
 let card = null;           // figures for the current pair's share image
 
-const state = { c: "", a: "", b: "", q: "", f: "", t: "", s: "" };
+const state = { ch: "", c: "", a: "", b: "", q: "", f: "", t: "", s: "" };
+
+const chamber = () => CHAMBERS[state.ch] || CHAMBERS.senate;
 
 /* ---------- helpers ---------- */
 
@@ -83,6 +99,15 @@ function formatDate(iso) {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
+function houseVoteType(question, title) {
+  const q = question.toLowerCase();
+  if (/impeach/.test(q) || /^impeaching/i.test(title)) return "Impeachment";
+  if (/passage|suspend the rules|concur|agree(ing)? to the (joint |concurrent )?resolution|conference report|override|objections of the president/.test(q)) return "Passage";
+  if (/amendment|amdt/.test(q)) return "Amendment";
+  if (/motion|previous question|consideration|point of order|appeal|ruling of the chair|question of privilege/.test(q)) return "Procedural";
+  return "Other";
+}
+
 function voteType(question) {
   const q = question.toLowerCase();
   if (q.includes("cloture")) return "Cloture";
@@ -95,12 +120,19 @@ function voteType(question) {
 }
 
 function voteUrl(vote) {
+  if (state.ch === "house") return `${HOUSE_VOTE_URL}/${data.years[vote.s - 1]}${vote.n}`;
   const c = data.congress;
   return `${SENATE_VOTE_URL}/vote${c}${vote.s}/vote_${c}_${vote.s}_${String(vote.n).padStart(5, "0")}.htm`;
 }
 
+// "D-MD" for senators, "D-MD-5" or "R-WY-AL" for representatives.
+function seat(m) {
+  if (m.district === undefined || m.district === null) return `${m.party}-${m.state}`;
+  return `${m.party}-${m.state}-${m.district === 0 ? "AL" : m.district}`;
+}
+
 function memberLabel(m) {
-  return `${esc(m.name)} <span class="party party-${esc(m.party)}">(${esc(m.party)}-${esc(m.state)})</span>`;
+  return `${esc(m.name)} <span class="party party-${esc(m.party)}">(${esc(seat(m))})</span>`;
 }
 
 function chip(code) {
@@ -131,18 +163,26 @@ async function getJSON(path) {
   return resp.json();
 }
 
+async function loadIndex() {
+  const key = state.ch || "senate";
+  if (!indexes[key]) indexes[key] = (await getJSON(`${chamber().dir}congresses.json`)).congresses;
+  return indexes[key];
+}
+
 async function loadCongress(number) {
-  if (!cache.has(number)) {
-    const loaded = await getJSON(`data/${number}.json`);
+  const key = `${state.ch || "senate"}/${number}`;
+  if (!cache.has(key)) {
+    const loaded = await getJSON(`${chamber().dir}${number}.json`);
+    const house = state.ch === "house";
     loaded.votes.forEach((v) => {
-      v.type = voteType(v.q);
+      v.type = house ? houseVoteType(v.q, v.t) : voteType(v.q);
       v.haystack = `${v.q} ${v.t} ${v.doc} ${v.r} ${v.n}`.toLowerCase();
     });
     loaded.byId = new Map(loaded.members.map((m, i) => [m.id, i]));
     loaded.votes.forEach((v) => { v.partyPos = partyPositions(v, loaded.members); });
-    cache.set(number, loaded);
+    cache.set(key, loaded);
   }
-  return cache.get(number);
+  return cache.get(key);
 }
 
 function fillCongresses() {
@@ -151,15 +191,16 @@ function fillCongresses() {
   )).join("");
 }
 
-function fillSenators() {
+function fillMembers() {
   const sorted = data.members
     .slice()
     .sort((x, y) => x.last.localeCompare(y.last) || x.name.localeCompare(y.name));
   const options = sorted.map((m) => (
-    `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.party)}-${esc(m.state)})</option>`
+    `<option value="${esc(m.id)}">${esc(m.name)} (${esc(seat(m))})</option>`
   )).join("");
-  els.a.innerHTML = `<option value="">Choose a senator…</option>` + options;
-  els.b.innerHTML = `<option value="">Choose a senator…</option>` + options;
+  const prompt = `<option value="">Choose a ${chamber().one}…</option>`;
+  els.a.innerHTML = prompt + options;
+  els.b.innerHTML = prompt + options;
   if (!data.byId.has(state.a)) state.a = "";
   if (!data.byId.has(state.b)) state.b = "";
   els.a.value = state.a;
@@ -172,9 +213,10 @@ function fillFilters() {
     `<option value="${s}">${data.years[s - 1] ?? "Session " + s}</option>`
   )).join("");
   if (sessions.length < 2) els.fSession.innerHTML = els.fSession.innerHTML.replace("Both sessions", "All");
-  els.fType.innerHTML = `<option value="">All types</option>` + TYPES.map((t) => `<option>${t}</option>`).join("");
+  const types = TYPES.filter((t) => data.votes.some((v) => v.type === t));
+  els.fType.innerHTML = `<option value="">All types</option>` + types.map((t) => `<option>${t}</option>`).join("");
   if (state.s && !sessions.includes(Number(state.s))) state.s = "";
-  if (state.t && !TYPES.includes(state.t)) state.t = "";
+  if (state.t && !types.includes(state.t)) state.t = "";
   els.search.value = state.q;
   els.fAgree.value = state.f;
   els.fType.value = state.t;
@@ -189,7 +231,7 @@ function partyPositions(vote, members) {
   const tally = {};
   for (let i = 0; i < vote.p.length; i++) {
     const side = POSITIONS[vote.p[i]]?.side;
-    const party = members[i].party;
+    const party = vote.pp?.[i] ?? members[i].party;
     if (!side || !PARTY_NAMES[party]) continue;
     const t = tally[party] || (tally[party] = { yea: 0, nay: 0 });
     t[side]++;
@@ -201,9 +243,9 @@ function partyPositions(vote, members) {
   return result;
 }
 
-// "against", "with", or null when the senator did not vote or their party took no side.
-function partyLine(vote, side, member) {
-  const partySide = vote.partyPos[partyOf(member)];
+// "against", "with", or null when the member did not vote or their party took no side.
+function partyLine(vote, side, index) {
+  const partySide = vote.partyPos[partyOf(partyOnVote(vote, index), data.members[index])];
   if (!side || !partySide) return null;
   return side === partySide ? "with" : "against";
 }
@@ -211,8 +253,6 @@ function partyLine(vote, side, member) {
 function compare() {
   const ia = data.byId.get(state.a);
   const ib = data.byId.get(state.b);
-  const ma = data.members[ia];
-  const mb = data.members[ib];
   rows = [];
   for (const vote of data.votes) {
     const ca = vote.p[ia] || NOT_A_MEMBER;
@@ -221,7 +261,7 @@ function compare() {
     const sa = POSITIONS[ca]?.side;
     const sb = POSITIONS[cb]?.side;
     const outcome = sa && sb ? (sa === sb ? "agree" : "disagree") : "missed";
-    rows.push({ vote, ca, cb, sa, sb, outcome, pa: partyLine(vote, sa, ma), pb: partyLine(vote, sb, mb) });
+    rows.push({ vote, ca, cb, sa, sb, outcome, pa: partyLine(vote, sa, ia), pb: partyLine(vote, sb, ib) });
   }
   rows.reverse();   // newest first
 }
@@ -232,15 +272,25 @@ function renderSummary() {
   const n = { agree: 0, disagree: 0, missed: 0, yy: 0, yn: 0, ny: 0, nn: 0, aMissed: 0, bMissed: 0 };
   const byType = new Map(TYPES.map((t) => [t, { agree: 0, both: 0 }]));
   const margin = { agree: 0, disagree: 0 };   // summed |yeas - nays|
-  const party = { a: { against: 0, counted: 0 }, b: { against: 0, counted: 0 } };
+  const ia = data.byId.get(state.a);
+  const ib = data.byId.get(state.b);
+  const party = {};
+  for (const [key, i] of [["a", ia], ["b", ib]]) {
+    party[key] = { against: 0, counted: 0, parties: new Set(), unaffiliated: 0, index: i };
+  }
 
   for (const row of rows) {
     n[row.outcome]++;
     for (const key of ["a", "b"]) {
+      const p = party[key];
+      if (!row["s" + key]) continue;
+      const measured = partyOf(partyOnVote(row.vote, p.index), data.members[p.index]);
+      if (!measured) { p.unaffiliated++; continue; }
+      p.parties.add(measured);
       const line = row["p" + key];
       if (!line) continue;
-      party[key].counted++;
-      if (line === "against") party[key].against++;
+      p.counted++;
+      if (line === "against") p.against++;
     }
     if (!row.sa) n.aMissed++;
     if (!row.sb) n.bMissed++;
@@ -258,10 +308,11 @@ function renderSummary() {
   els.pairTitle.innerHTML = `${memberLabel(a)} and ${memberLabel(b)}`;
 
   const label = `${ordinal(data.congress)} Congress`;
+  const many = chamber().many;
   if (!rows.length) {
-    els.pairSub.textContent = `These senators did not serve at the same time in the ${label}.`;
+    els.pairSub.textContent = `These ${many} did not serve at the same time in the ${label}.`;
   } else if (!both) {
-    els.pairSub.textContent = `There were no votes in the ${label} where both senators voted.`;
+    els.pairSub.textContent = `There were no votes in the ${label} where both ${many} voted.`;
   } else {
     els.pairSub.textContent = `voted the same way on ${n.agree.toLocaleString()} of the ${both.toLocaleString()} roll-call votes both took part in during the ${label}.`;
   }
@@ -314,7 +365,7 @@ function renderSummary() {
 
   els.partyLine.innerHTML = [["a", a], ["b", b]].map(([key, m]) => partyStat(key, m, party[key])).join("");
 
-  // Name the senators in the vote-list filter.
+  // Name the members in the vote-list filter.
   els.fAgree.querySelector('[value="party-a"]').textContent = `${a.last} voted against party`;
   els.fAgree.querySelector('[value="party-b"]').textContent = `${b.last} voted against party`;
 
@@ -327,16 +378,18 @@ function renderSummary() {
   els.votesSection.hidden = !rows.length;
 }
 
-function partyStat(key, m, { against, counted }) {
+function partyStat(key, m, { against, counted, parties, unaffiliated }) {
   const color = `var(--${{ D: "dem", R: "rep" }[m.party] || "ind"})`;
-  const partyName = PARTY_NAMES[partyOf(m)];
-  if (!partyName) {
+  if (!parties.size) {
     return `<div class="stat" style="--c:${color}">
       <b>–</b>
-      <span>${esc(m.last)} is an independent who did not caucus with either party, so there is no party to vote against</span>
+      <span>${esc(m.last)} ${unaffiliated ? "voted as an independent who did not caucus with either party, so there is no party to vote against" : "cast no Yea or Nay votes"}</span>
     </div>`;
   }
-  const caucus = PARTY_NAMES[m.party] ? "" : `, the party ${esc(m.last)} caucused with`;
+  const partyName = [...parties].map((p) => PARTY_NAMES[p]).join(" or ");
+  const caucus = !PARTY_NAMES[m.party] && CAUCUS[m.bioguide] ? `, the party ${esc(m.last)} caucused with` : "";
+  const switched = parties.size > 1 ? " (each vote is measured against the party they belonged to at the time)" : "";
+  const skipped = unaffiliated ? ` Votes cast as an independent who did not caucus with either party are not counted.` : "";
   if (!counted) {
     return `<div class="stat" style="--c:${color}">
       <b>–</b>
@@ -348,7 +401,7 @@ function partyStat(key, m, { against, counted }) {
     : "0";
   return `<div class="stat" style="--c:${color}">
       <b>${count}</b>
-      <span>votes ${esc(m.last)} cast against a majority of ${partyName}${caucus}, out of ${counted.toLocaleString()} where ${esc(m.last)} voted and ${partyName} took a side (${pct(against, counted)}%)</span>
+      <span>votes ${esc(m.last)} cast against a majority of ${partyName}${caucus}${switched}, out of ${counted.toLocaleString()} where ${esc(m.last)} voted and the party took a side (${pct(against, counted)}%).${skipped}</span>
     </div>`;
 }
 
@@ -401,12 +454,12 @@ function render() {
   writeHash();
   if (!state.a || !state.b) {
     els.summary.hidden = els.votesSection.hidden = true;
-    els.status.textContent = "Choose two senators to compare.";
+    els.status.textContent = `Choose two ${chamber().many} to compare.`;
     return;
   }
   if (state.a === state.b) {
     els.summary.hidden = els.votesSection.hidden = true;
-    els.status.textContent = "Choose two different senators.";
+    els.status.textContent = `Choose two different ${chamber().many}.`;
     return;
   }
   els.status.textContent = "";
@@ -429,6 +482,7 @@ const CARD = {
 
 function pairUrl() {
   const params = new URLSearchParams({ c: state.c, a: state.a, b: state.b });
+  if (state.ch) params.set("ch", state.ch);
   return `${location.origin}${location.pathname}#${params}`;
 }
 
@@ -453,7 +507,7 @@ function drawCard() {
 
   // Header
   text("YEAS & NAYS", CARD.pad, 92, `700 26px ${CARD.sans}`, CARD.muted);
-  text(`${ordinal(data.congress)} Congress (${data.years[0]}–${data.years[1]})`, right, 92, `26px ${CARD.sans}`, CARD.muted, "right");
+  text(`${chamber().name} · ${ordinal(data.congress)} Congress (${data.years[0]}–${data.years[1]})`, right, 92, `26px ${CARD.sans}`, CARD.muted, "right");
 
   // Agreement rate
   const pctSize = share === 100 ? 150 : 190;
@@ -463,7 +517,7 @@ function drawCard() {
   // Names, shrunk together until both fit the column
   const nameX = Math.max(520, CARD.pad + pctWidth + 36);
   const nameWidth = right - nameX;
-  const tag = (m) => ` (${m.party}-${m.state})`;
+  const tag = (m) => ` (${seat(m)})`;
   let size = 56;
   const widest = () => {
     ctx.font = `700 ${size}px ${CARD.serif}`;
@@ -521,20 +575,20 @@ function drawCard() {
   const site = (location.host + location.pathname).replace(/\/(index\.html)?$/, "");
   text(site, CARD.pad, 596, `22px ${CARD.sans}`, CARD.muted);
   const asOf = data.votes.reduce((latest, v) => (v.d > latest ? v.d : latest), "");
-  text(`As of ${formatDate(asOf)} · Vote data: senate.gov`, right, 596, `22px ${CARD.sans}`, CARD.muted, "right");
+  text(`As of ${formatDate(asOf)} · Vote data: ${state.ch === "house" ? "clerk.house.gov" : "senate.gov"}`, right, 596, `22px ${CARD.sans}`, CARD.muted, "right");
   return canvas;
 }
 
 function cardFile() {
   const slug = (m) => m.last.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const name = `yeas-and-nays-${data.congress}-${slug(card.a)}-${slug(card.b)}.png`;
+  const name = `yeas-and-nays-${state.ch || "senate"}-${data.congress}-${slug(card.a)}-${slug(card.b)}.png`;
   return new Promise((resolve) => {
     drawCard().toBlob((blob) => resolve(new File([blob], name, { type: "image/png" })), "image/png");
   });
 }
 
 function shareText() {
-  return `${card.a.name} and ${card.b.name} voted the same way ${card.share}% of the time in the ${ordinal(data.congress)} Congress.`;
+  return `${card.a.name} and ${card.b.name} voted the same way ${card.share}% of the time in the ${ordinal(data.congress)} Congress (${chamber().name}).`;
 }
 
 async function downloadCard() {
@@ -576,6 +630,27 @@ function canShareFiles() {
 
 /* ---------- events ---------- */
 
+// Load the current chamber's index and show its congresses, keeping the
+// selected congress if that chamber has it.
+async function switchChamber() {
+  if (!CHAMBERS[state.ch] || state.ch === "senate") state.ch = "";
+  els.chamber.value = state.ch || "senate";
+  els.labelA.textContent = `First ${chamber().one}`;
+  els.labelB.textContent = `Second ${chamber().one}`;
+  try {
+    index = await loadIndex();
+  } catch (err) {
+    els.status.textContent = "Could not load the list of congresses for that chamber.";
+    console.error(err);
+    return false;
+  }
+  const latest = index[index.length - 1];
+  els.updated.textContent = `Latest ${chamber().name} vote included: ${formatDate(latest.latest)}.`;
+  fillCongresses();
+  if (!index.some((c) => String(c.congress) === state.c)) state.c = String(latest.congress);
+  return true;
+}
+
 async function switchCongress() {
   els.status.textContent = "Loading votes…";
   els.summary.hidden = els.votesSection.hidden = true;
@@ -587,7 +662,7 @@ async function switchCongress() {
     return;
   }
   els.congress.value = state.c;
-  fillSenators();
+  fillMembers();
   fillFilters();
   shown = PAGE_SIZE;
   render();
@@ -604,6 +679,11 @@ function onFilter() {
 }
 
 function bind() {
+  els.chamber.addEventListener("change", async () => {
+    state.ch = els.chamber.value;
+    state.a = state.b = "";
+    if (await switchChamber()) await switchCongress();
+  });
   els.congress.addEventListener("change", () => { state.c = els.congress.value; switchCongress(); });
   els.a.addEventListener("change", () => { state.a = els.a.value; shown = PAGE_SIZE; render(); });
   els.b.addEventListener("change", () => { state.b = els.b.value; shown = PAGE_SIZE; render(); });
@@ -644,30 +724,25 @@ function bind() {
     onFilter();
     els.votesSection.scrollIntoView({ behavior: "smooth" });
   });
-  window.addEventListener("hashchange", () => {
+  window.addEventListener("hashchange", async () => {
     const before = state.c;
+    const beforeChamber = state.ch;
     readHash();
     if (!state.c) state.c = before;
+    if (state.ch !== beforeChamber) {
+      if (await switchChamber()) await switchCongress();
+      return;
+    }
     if (state.c !== before) { switchCongress(); return; }
-    fillSenators();
+    fillMembers();
     fillFilters();
     render();
   });
 }
 
 async function init() {
-  try {
-    index = (await getJSON("data/congresses.json")).congresses;
-  } catch (err) {
-    els.status.textContent = "Could not load the list of congresses. Run scripts/build_data.py first.";
-    console.error(err);
-    return;
-  }
-  const latest = index[index.length - 1];
-  els.updated.textContent = `Latest vote included: ${formatDate(latest.latest)}.`;
-  fillCongresses();
   readHash();
-  if (!index.some((c) => String(c.congress) === state.c)) state.c = String(latest.congress);
+  if (!(await switchChamber())) return;
   bind();
   await switchCongress();
 }
