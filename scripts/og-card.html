@@ -1,7 +1,10 @@
 <!doctype html>
 <!-- Source for docs/og.png, the generic link-preview image. Regenerate with:
      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
-       --hide-scrollbars --window-size=1200,630 --screenshot=docs/og.png scripts/og-card.html -->
+       --hide-scrollbars --window-size=1200,630 --screenshot=docs/og.png scripts/og-card.html
+     Without Georgia (on Linux), render with the metric-compatible Gelasio font
+     standing in for it. After changing the image, bump the ?v= on og:image in
+     docs/index.html so social sites fetch the new one. -->
 <html lang="en">
 <meta charset="utf-8">
 <style>
@@ -21,10 +24,10 @@
   .foot { display: flex; justify-content: space-between; margin-top: 26px; padding-top: 18px;
           border-top: 1px solid #dedad0; font-size: 22px; color: #646a73; }
 </style>
-<div class="kicker">U.S. SENATE ROLL-CALL VOTES</div>
+<div class="kicker">U.S. SENATE AND HOUSE ROLL-CALL VOTES</div>
 <h1>Yeas &amp; Nays</h1>
-<p class="q">How often do two senators vote the same way?</p>
-<p class="sub">Compare any two senators, congress by congress, from 1989 to today.</p>
+<p class="q">How often do two lawmakers vote the same way?</p>
+<p class="sub">Compare two senators or representatives, or see who bucks their party.</p>
 <div class="bar"><i style="flex:62;background:#2f7f79"></i><i style="flex:31;background:#c9662b"></i><i style="flex:7;background:#b9b6ad"></i></div>
-<div class="foot"><span>Agreed · Disagreed · Did not vote</span><span>Vote data: senate.gov</span></div>
+<div class="foot"><span>Agreed · Disagreed · Did not vote</span><span>Vote data: senate.gov · clerk.house.gov</span></div>
 </html>
