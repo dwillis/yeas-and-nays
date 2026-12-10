@@ -618,11 +618,27 @@ function renderVotes() {
   els.more.textContent = `Show more (${(filtered.length - shown).toLocaleString()} remaining)`;
 }
 
+// A real member to suggest: the one who cast the most Yea or Nay votes in this
+// congress, so the example has a full record to show. Ties go to the first by name.
+function exampleMember() {
+  const counts = new Array(data.members.length).fill(0);
+  for (const vote of data.votes) {
+    for (let i = 0; i < counts.length; i++) if (POSITIONS[vote.p[i]]?.side) counts[i]++;
+  }
+  let best = 0;
+  for (let i = 1; i < counts.length; i++) {
+    if (counts[i] > counts[best] || (counts[i] === counts[best] && data.members[i].last < data.members[best].last)) best = i;
+  }
+  return data.members[best];
+}
+
 function render() {
   writeHash();
   if (!state.a && !state.b) {
     els.summary.hidden = els.votesSection.hidden = true;
-    els.status.textContent = `Choose a ${chamber().one} to see their votes against party, or two to compare.`;
+    const example = exampleMember();
+    els.status.innerHTML = `Choose a ${chamber().one} to see their votes against party, or two to compare. For example, ` +
+      `<button type="button" class="example" data-id="${esc(example.id)}">${esc(memberLabels.get(example.id))}</button>.`;
     return;
   }
   solo = !state.a || !state.b;
@@ -901,6 +917,14 @@ function bind() {
   els.partyLine.addEventListener("click", (event) => {
     const outcome = event.target.closest("button")?.dataset.outcome;
     if (outcome) showOutcome(outcome);
+  });
+  els.status.addEventListener("click", (event) => {
+    const id = event.target.closest("button.example")?.dataset.id;
+    if (!id) return;
+    state.a = id;
+    setPicker(els.a, id);
+    shown = PAGE_SIZE;
+    render();
   });
   els.shareDownload.addEventListener("click", downloadCard);
   els.shareLink.addEventListener("click", copyLink);
