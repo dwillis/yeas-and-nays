@@ -22,7 +22,7 @@
 <header class="site-header">
   <div class="wrap">
     <h1>Yeas &amp; Nays</h1>
-    <p class="tagline">How often do two members of Congress vote the same way? Pick the Senate or the House, a congress and two members to compare their roll-call votes.</p>
+    <p class="tagline">How often do two members of Congress vote the same way? Pick the Senate or the House, a congress and two members to compare their roll-call votes, or one member to see how often they voted against their party.</p>
   </div>
 </header>
 
@@ -69,20 +69,22 @@
       <button type="button" id="share-link">Copy link</button>
     </div>
 
-    <div class="margins" id="margins"></div>
-    <p class="margins-note">Margin is the gap between the Yea and Nay totals on a vote: a 52–46 vote has a margin of 6.</p>
+    <div id="pair-only">
+      <div class="margins" id="margins"></div>
+      <p class="margins-note">Margin is the gap between the Yea and Nay totals on a vote: a 52–46 vote has a margin of 6.</p>
 
-    <h3 class="party-line-title">Votes against party</h3>
-    <div class="margins party-line" id="party-line"></div>
-    <p class="margins-note">A vote against party is a Yea or Nay on the opposite side from most of the member's party colleagues who voted Yea or Nay.</p>
+      <h3 class="party-line-title">Votes against party</h3>
+      <div class="margins party-line" id="party-line"></div>
+      <p class="margins-note">A vote against party is a Yea or Nay on the opposite side from most of the member's party colleagues who voted Yea or Nay.</p>
+    </div>
 
     <div class="panels">
       <div class="panel">
-        <h3>How they voted</h3>
+        <h3 id="matrix-title">How they voted</h3>
         <table class="matrix" id="matrix"></table>
       </div>
       <div class="panel">
-        <h3>By type of vote</h3>
+        <h3 id="types-title">By type of vote</h3>
         <table class="types" id="types"></table>
       </div>
     </div>
@@ -97,14 +99,7 @@
       </label>
       <label class="field">
         <span>Show</span>
-        <select id="filter-agree">
-          <option value="">All votes</option>
-          <option value="agree">Agreed</option>
-          <option value="disagree">Disagreed</option>
-          <option value="missed">One or both did not vote</option>
-          <option value="party-a">First member voted against party</option>
-          <option value="party-b">Second member voted against party</option>
-        </select>
+        <select id="filter-agree"></select>
       </label>
       <label class="field">
         <span>Type</span>
@@ -144,6 +139,11 @@
       <p>On each roll call, the site finds the side taken by a majority of a party's members who voted Yea or Nay. A member votes against party when they vote Yea or Nay on the other side. Not Voting and Present never count, either as a vote against party or toward the party's majority. If a party's members split evenly, or none of them voted, the party has no position and the vote is left out of that member's total. The member's own vote is included when finding the majority.</p>
       <p>Independents are measured against the party they caucused with: Bernie Sanders (in the House and the Senate), Jim Jeffords, Joe Lieberman, Angus King, Joe Manchin and Kyrsten Sinema against the Democrats, and Rep. Virgil Goode against the Republicans from 2001, when he joined their conference. Delegates Gregorio Kilili Camacho Sablan and Pedro Pierluisi, listed as independents for part of the 111th Congress, are measured against the Democrats. Their own votes do not count toward the Democratic majority, which is found among Democrats only. Independents who caucused with neither party, such as Sen. Dean Barkley, are not measured; neither are votes Goode cast as an independent in 2000.</p>
       <p>In the House, the Clerk records each member's party on every vote, so a representative who switched parties is measured against the party they belonged to at the time of each vote. In the Senate, a senator who switched parties during a congress is measured against the party listed on their most recent vote, for the whole congress.</p>
+    </details>
+
+    <details>
+      <summary>Can I see one member's votes against party?</summary>
+      <p>Yes. Choose just one member and leave the other box empty. The page then shows how often that member voted against a majority of their party, how they voted, a breakdown by type of vote, and every vote they could have cast, which you can filter to the ones against their party. The rules are the same as in a comparison; votes where the member did not vote, or where their party took no side, are not counted.</p>
     </details>
 
     <details>

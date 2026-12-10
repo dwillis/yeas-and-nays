@@ -7,7 +7,8 @@ same chamber of Congress who served in the same congress: senators from the
 - Overall: how often the pair agreed, how each voted, and agreement by type of vote.
 - Votes against party: how often each member voted against a majority of
   their party's members who voted Yea or Nay (for independents, the party
-  they caucused with).
+  they caucused with). Choose just one member to see their votes against party
+  on their own.
 - Specific votes: a searchable, filterable vote-by-vote list.
 - Every view has a shareable URL.
 

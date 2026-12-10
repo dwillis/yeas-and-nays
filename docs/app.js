@@ -65,7 +65,8 @@ const els = {
   pct: $("pct"), pairTitle: $("pair-title"), pairSub: $("pair-sub"),
   bar: $("bar"), legend: $("legend"), matrix: $("matrix"), types: $("types"),
   search: $("search"), fAgree: $("filter-agree"), fType: $("filter-type"), fSession: $("filter-session"),
-  seeDisagree: $("see-disagree"), margins: $("margins"), partyLine: $("party-line"),
+  seeDisagree: $("see-disagree"), margins: $("margins"), partyLine: $("party-line"), pairOnly: $("pair-only"),
+  matrixTitle: $("matrix-title"), typesTitle: $("types-title"),
   share: $("share"), shareDownload: $("share-download"), shareNative: $("share-native"), shareLink: $("share-link"),
   count: $("count"), voteHead: $("vote-head"), votes: $("votes"), more: $("more"), updated: $("updated"),
 };
@@ -74,7 +75,8 @@ const cache = new Map();   // "chamber/congress" -> data
 const indexes = {};        // chamber -> congresses.json entries
 let index = [];            // congresses.json entries for the current chamber
 let data = null;           // current congress data
-let rows = [];             // comparison rows for the current pair
+let rows = [];             // comparison rows for the current pair, or one member's votes
+let solo = false;          // true when only one member is chosen
 let shown = PAGE_SIZE;
 let card = null;           // figures for the current pair's share image
 
@@ -340,6 +342,7 @@ function renderSummary() {
   els.legend.innerHTML = legendItem("agree", "agreed") + legendItem("disagree", "disagreed") +
     legendItem("missed", "one or both did not vote");
   els.seeDisagree.hidden = !n.disagree;
+  els.seeDisagree.dataset.outcome = "disagree";
   els.seeDisagree.textContent = n.disagree === 1
     ? "See the 1 vote they disagreed on ↓"
     : `See the ${n.disagree.toLocaleString()} votes they disagreed on ↓`;
@@ -376,15 +379,136 @@ function renderSummary() {
 
   els.partyLine.innerHTML = [["a", a], ["b", b]].map(([key, m]) => partyStat(key, m, party[key])).join("");
 
-  // Name the members in the vote-list filter.
-  els.fAgree.querySelector('[value="party-a"]').textContent = `${a.last} voted against party`;
-  els.fAgree.querySelector('[value="party-b"]').textContent = `${b.last} voted against party`;
+  setShowOptions([
+    ["", "All votes"], ["agree", "Agreed"], ["disagree", "Disagreed"], ["missed", "One or both did not vote"],
+    ["party-a", `${a.last} voted against party`], ["party-b", `${b.last} voted against party`],
+  ]);
+  els.pairOnly.hidden = false;
+  els.matrixTitle.textContent = "How they voted";
+  els.typesTitle.textContent = "By type of vote";
 
   card = { a, b, n, both, share };
   els.share.hidden = !both;
+  els.shareDownload.hidden = false;
+  els.shareNative.hidden = !canShareFiles();
 
   els.voteHead.innerHTML = `<span>Date</span><span>Question</span>
     <span class="who">${esc(a.last)}</span><span class="who">${esc(b.last)}</span>`;
+  els.summary.hidden = false;
+  els.votesSection.hidden = !rows.length;
+}
+
+// The "Show" filter's options for the current mode, keeping the choice if it still applies.
+function setShowOptions(options) {
+  els.fAgree.innerHTML = options.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join("");
+  if (!options.some(([value]) => value === state.f)) state.f = "";
+  els.fAgree.value = state.f;
+}
+
+/* ---------- one member ---------- */
+
+function soloIndex() {
+  return data.byId.get(state.a || state.b);
+}
+
+// Every vote the member was in office for, with how it relates to their party.
+// outcome: "with" or "against" their party, "nopos" (voted, but no party
+// position to measure against) or "missed" (Present or Not Voting).
+function compareSolo() {
+  const i = soloIndex();
+  rows = [];
+  for (const vote of data.votes) {
+    const code = vote.p[i] || NOT_A_MEMBER;
+    if (code === NOT_A_MEMBER) continue;
+    const side = POSITIONS[code]?.side;
+    const line = partyLine(vote, side, i);
+    rows.push({ vote, ca: code, sa: side, pa: line, outcome: line || (side ? "nopos" : "missed") });
+  }
+  rows.reverse();   // newest first
+}
+
+function renderSoloSummary() {
+  const i = soloIndex();
+  const m = data.members[i];
+  const n = { with: 0, against: 0, nopos: 0, missed: 0, Y: 0, N: 0, P: 0, X: 0 };
+  const parties = new Set();
+  let unaffiliated = 0;
+  const byType = new Map(TYPES.map((t) => [t, { against: 0, counted: 0 }]));
+
+  for (const row of rows) {
+    n[row.outcome]++;
+    n[{ G: "Y", U: "N" }[row.ca] || row.ca]++;
+    if (!row.sa) continue;
+    const measured = partyOf(partyOnVote(row.vote, i), m);
+    if (measured) parties.add(measured); else unaffiliated++;
+    if (!row.pa) continue;
+    const type = byType.get(row.vote.type);
+    type.counted++;
+    if (row.pa === "against") type.against++;
+  }
+
+  const counted = n.with + n.against;
+  const rate = pct(n.against, counted);
+  const label = `${ordinal(data.congress)} Congress`;
+  els.pct.textContent = rate === null ? "–" : rate + "%";
+  els.pairTitle.innerHTML = memberLabel(m);
+  if (counted) {
+    const partyName = [...parties].map((p) => PARTY_NAMES[p]).join(" or ");
+    const caucus = !PARTY_NAMES[m.party] && partyOf(m.party, m) ? `, the party ${m.last} caucused with,` : "";
+    const switched = parties.size > 1 ? " (each vote measured against the party they belonged to at the time)" : "";
+    const skipped = unaffiliated ? " Votes cast as an independent who did not caucus with either party are not counted." : "";
+    els.pairSub.textContent = `voted against a majority of ${partyName}${caucus} on ${n.against.toLocaleString()} of the ${counted.toLocaleString()} roll-call votes where they voted and the party took a side${switched}, during the ${label}.${skipped}`;
+  } else if (unaffiliated) {
+    els.pairSub.textContent = `voted as an independent who did not caucus with either party during the ${label}, so there is no party to vote against.`;
+  } else {
+    els.pairSub.textContent = `cast no Yea or Nay votes on which their party took a side during the ${label}.`;
+  }
+
+  const total = rows.length || 1;
+  const other = n.nopos + n.missed;
+  els.bar.innerHTML = [["agree", n.with], ["disagree", n.against], ["missed", other]].map(([cls, count]) => (
+    count ? `<span class="seg-${cls}" style="flex:${count / total}"></span>` : ""
+  )).join("");
+  els.bar.setAttribute("aria-label", `${n.with} with party, ${n.against} against party, ${other} not counted`);
+  const legendItem = (color, key, text) => `
+    <li style="--c:var(--${color})">${n[key]
+      ? `<button type="button" data-outcome="${key}" title="Show these votes"><b>${n[key].toLocaleString()}</b> ${text}</button>`
+      : `<b>0</b> ${text}`}</li>`;
+  els.legend.innerHTML = legendItem("agree", "with", "with party") + legendItem("disagree", "against", "against party") +
+    legendItem("missed", "missed", "did not vote") +
+    (n.nopos ? `<li style="--c:var(--missed)"><b>${n.nopos.toLocaleString()}</b> voted, but no party position</li>` : "");
+  els.seeDisagree.hidden = !n.against;
+  els.seeDisagree.dataset.outcome = "against";
+  els.seeDisagree.textContent = n.against === 1
+    ? "See the 1 vote against party ↓"
+    : `See the ${n.against.toLocaleString()} votes against party ↓`;
+
+  els.pairOnly.hidden = true;
+  els.matrixTitle.textContent = "How they voted";
+  els.matrix.innerHTML = `<tr><th>Position</th><th>Votes</th></tr>` +
+    [["Y", "Yea"], ["N", "Nay"], ["P", "Present"], ["X", "Not Voting"]].map(([code, text]) => (
+      `<tr><td>${text}</td><td>${n[code].toLocaleString()}</td></tr>`
+    )).join("");
+
+  els.typesTitle.textContent = "Votes against party, by type";
+  els.types.innerHTML = `<tr><th>Type</th><th>Against</th><th>Counted</th><th>Rate</th><th></th></tr>` +
+    TYPES.filter((t) => byType.get(t).counted).map((t) => {
+      const { against, counted: typeCounted } = byType.get(t);
+      const typeRate = pct(against, typeCounted);
+      return `<tr>
+        <td><button type="button" data-type="${t}">${t}</button></td>
+        <td>${against}</td><td>${typeCounted}</td><td>${typeRate}%</td>
+        <td class="meter"><span class="track"><i style="width:${100 - typeRate}%"></i></span></td>
+      </tr>`;
+    }).join("");
+
+  setShowOptions([["", "All votes"], ["against", "Against party"], ["with", "With party"], ["missed", "Did not vote"]]);
+
+  card = null;
+  els.share.hidden = false;
+  els.shareDownload.hidden = els.shareNative.hidden = true;   // the share image is for pairs
+
+  els.voteHead.innerHTML = `<span>Date</span><span>Question</span><span class="who">${esc(m.last)}</span>`;
   els.summary.hidden = false;
   els.votesSection.hidden = !rows.length;
 }
@@ -418,6 +542,7 @@ function partyStat(key, m, { against, counted, parties, unaffiliated }) {
 
 function matchesShow(row) {
   if (!state.f) return true;
+  if (solo) return row.outcome === state.f;
   if (state.f === "party-a") return row.pa === "against";
   if (state.f === "party-b") return row.pb === "against";
   return row.outcome === state.f;
@@ -427,9 +552,11 @@ function partyChip(code, line) {
   return chip(code) + (line === "against" ? `<span class="against" title="Voted against a majority of their party">Against party</span>` : "");
 }
 
+const SOLO_CLASS = { with: "agree", against: "disagree", nopos: "missed", missed: "missed" };
+
 function renderVotes() {
-  const a = data.members[data.byId.get(state.a)];
-  const b = data.members[data.byId.get(state.b)];
+  const a = data.members[solo ? soloIndex() : data.byId.get(state.a)];
+  const b = solo ? null : data.members[data.byId.get(state.b)];
   const terms = state.q.toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = rows.filter((row) => (
     matchesShow(row) &&
@@ -439,11 +566,11 @@ function renderVotes() {
   ));
 
   els.count.textContent = filtered.length === rows.length
-    ? `${rows.length.toLocaleString()} votes while both were in office`
+    ? `${rows.length.toLocaleString()} votes while ${solo ? "in office" : "both were in office"}`
     : `${filtered.length.toLocaleString()} of ${rows.length.toLocaleString()} votes match`;
 
   els.votes.innerHTML = filtered.slice(0, shown).map(({ vote, ca, cb, pa, pb, outcome }) => `
-    <li class="vote is-${outcome}">
+    <li class="vote is-${solo ? SOLO_CLASS[outcome] : outcome}">
       <div class="when">
         <a href="${voteUrl(vote)}" target="_blank" rel="noopener">Vote ${vote.n}</a>
         ${esc(formatDate(vote.d))}
@@ -454,7 +581,7 @@ function renderVotes() {
         <p class="result">${esc(vote.r)} (${vote.y}–${vote.no})${vote.tb ? ` · Tie-breaker: ${esc(vote.tb)}` : ""}</p>
       </div>
       <div class="pos"><small>${esc(a.last)}</small>${partyChip(ca, pa)}</div>
-      <div class="pos"><small>${esc(b.last)}</small>${partyChip(cb, pb)}</div>
+      ${solo ? "" : `<div class="pos"><small>${esc(b.last)}</small>${partyChip(cb, pb)}</div>`}
     </li>`).join("") || `<li class="empty">No votes match these filters.</li>`;
 
   els.more.hidden = filtered.length <= shown;
@@ -463,9 +590,19 @@ function renderVotes() {
 
 function render() {
   writeHash();
-  if (!state.a || !state.b) {
+  if (!state.a && !state.b) {
     els.summary.hidden = els.votesSection.hidden = true;
-    els.status.textContent = `Choose two ${chamber().many} to compare.`;
+    els.status.textContent = `Choose a ${chamber().one} to see their votes against party, or two to compare.`;
+    return;
+  }
+  solo = !state.a || !state.b;
+  els.votesSection.classList.toggle("solo", solo);
+  els.pct.classList.toggle("pct-against", solo);
+  if (solo) {
+    els.status.textContent = "";
+    compareSolo();
+    renderSoloSummary();
+    renderVotes();
     return;
   }
   if (state.a === state.b) {
@@ -492,7 +629,9 @@ const CARD = {
 };
 
 function pairUrl() {
-  const params = new URLSearchParams({ c: state.c, a: state.a, b: state.b });
+  const params = new URLSearchParams({ c: state.c });
+  if (state.a) params.set("a", state.a);
+  if (state.b) params.set("b", state.b);
   if (state.ch) params.set("ch", state.ch);
   return `${location.origin}${location.pathname}#${params}`;
 }
@@ -719,7 +858,7 @@ function bind() {
     const outcome = event.target.closest("button")?.dataset.outcome;
     if (outcome) showOutcome(outcome);
   });
-  els.seeDisagree.addEventListener("click", () => showOutcome("disagree"));
+  els.seeDisagree.addEventListener("click", () => showOutcome(els.seeDisagree.dataset.outcome));
   els.partyLine.addEventListener("click", (event) => {
     const outcome = event.target.closest("button")?.dataset.outcome;
     if (outcome) showOutcome(outcome);

@@ -72,7 +72,9 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; line-height: 1.2; m
   border-radius: var(--radius);
   padding: 16px;
 }
-.picker { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr) minmax(0, 1.4fr) auto minmax(0, 1.4fr); }
+/* Two rows: chamber and congress, then the two members with the swap button. */
+.picker { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.field-congress { grid-column: 2 / 4; }
 .filters { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
 
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -121,6 +123,7 @@ select:focus, input:focus, button:focus-visible { outline: 2px solid var(--accen
 
 .headline { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
 .pct { font: 700 4rem/1 Georgia, serif; color: var(--agree); font-variant-numeric: tabular-nums; }
+.pct-against { color: var(--disagree); }
 .headline-text { flex: 1; min-width: 240px; }
 .headline-text h2 { font-size: 1.45rem; }
 .headline-text p { margin: 6px 0 0; color: var(--muted); }
@@ -205,6 +208,7 @@ tr:last-child td { border-bottom: 0; }
 .vote.is-agree { border-left-color: var(--agree); }
 .vote.is-disagree { border-left-color: var(--disagree); }
 .vote.is-missed { border-left-color: var(--missed); }
+.solo .vote-head, .solo .vote { grid-template-columns: 96px minmax(0, 1fr) 130px; }
 
 .vote .when { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .vote .when a { display: block; font-weight: 600; }
@@ -243,6 +247,7 @@ tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 720px) {
   .picker { grid-template-columns: minmax(0, 1fr); }
+  .field-congress { grid-column: auto; }
   .swap { justify-self: start; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-search { grid-column: 1 / -1; }
@@ -251,8 +256,11 @@ tr:last-child td { border-bottom: 0; }
   .summary { padding: 18px 16px; }
   .vote-head { display: none; }
   .vote { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .solo .vote { grid-template-columns: minmax(0, 1fr); }
   .vote .when, .vote .what { grid-column: 1 / -1; }
   .vote .when a { display: inline; margin-right: 8px; }
   .vote .pos { text-align: left; }
   .vote .pos small { display: block; }
 }
+
+#pair-only[hidden], .share button[hidden] { display: none; }
