@@ -117,6 +117,8 @@ select:focus, input:focus, button:focus-visible, summary:focus-visible { outline
 
 .status { color: var(--muted); padding: 28px 0; text-align: center; }
 .status:empty { display: none; }
+.status .example { font: inherit; color: var(--accent); background: none; border: 0; padding: 0 2px; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.status .example:active { opacity: 0.65; }
 
 /* Summary --------------------------------------------------------------- */
 
